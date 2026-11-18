@@ -2,6 +2,12 @@
 
 INFINITAS DP 뷰어 앱의 버전별 변경 내역입니다. 사용 방법은 [README.md](README.md) 를 참고하세요.
 
+### 미릴리스 — 2026-11-18 리모트 모드 단위 `-` 표시 수정
+
+- 리모트 v3 프로필(`/api/me/v3profile`)이 `/api/me` 의 단위 한자 문자열(`中伝`·미취득 `-`)을 CDN 정수 `sp_rank`·`dp_rank` 자리에 그대로 덮어써, ohsorry.local 프로필 단위가 `SP - / DP -` 로 보였다.
+- `composeV3Profile` 에서 단위만 `DAN_NAMES`·`danIndexToRankInt` 로 정수로 바꿔 넣는다. `-`·모르는 값은 덮어쓰지 않아 CDN 값을 유지한다. `/api/me` 출력은 그대로다.
+- 검증: `v3Profile-cache.test.mjs` 통과, 변이(한자 그대로 복사) 검출.
+
 ### 0.0.165 — 2026-11-16 앱 아이콘 교체
 
 - 선물받은 오소리 심볼(톱니 테두리)로 `ohsorry.ico`(16·32·48·256)·`ohsorry.png`(1024)를 바꿨다. exe·창·작업표시줄·설치기 아이콘에 쓰인다.
