@@ -13,9 +13,10 @@ test('CDN 프로필 로더의 TTL·병합·오류 보존 및 compose 계약', as
     const main = join(fixture, 'main'); const shared = join(fixture, 'shared');
     await mkdir(main); await mkdir(shared);
     const source = await readFile(new URL('./v3Profile.ts', import.meta.url), 'utf8');
-    await writeFile(join(main, 'v3Profile.ts'), source.replace("'../shared/match'", "'../shared/match.ts'").replace("'./remoteRecent'", "'./remoteRecent.ts'"));
+    await writeFile(join(main, 'v3Profile.ts'), source.replace("'../shared/match'", "'../shared/match.ts'").replace("'../shared/profileOffsets'", "'../shared/profileOffsets.ts'").replace("'./remoteRecent'", "'./remoteRecent.ts'"));
     await copyFile(new URL('./remoteRecent.ts', import.meta.url), join(main, 'remoteRecent.ts'));
     await copyFile(new URL('../shared/match.ts', import.meta.url), join(shared, 'match.ts'));
+    await copyFile(new URL('../shared/profileOffsets.ts', import.meta.url), join(shared, 'profileOffsets.ts'));
     await copyFile(new URL('../shared/types.ts', import.meta.url), join(shared, 'types.ts'));
     const norm = await readFile(new URL('../shared/normTitle.js', import.meta.url), 'utf8');
     await writeFile(join(shared, 'normTitle.js'), norm);
@@ -59,5 +60,24 @@ test('CDN 프로필 로더의 TTL·병합·오류 보존 및 compose 계약', as
     assert.deepEqual(composeV3Profile({ iidx_id: 'ABC', plays: {} }, null, null).user.plays, []);
     const emptyRemotePlays = composeV3Profile({ iidx_id: 'ABC', plays: [] }, { user: { iidx_id: 'ABC', plays: [{ cdn: true }] } }, null);
     assert.deepEqual(emptyRemotePlays.user.plays, []);
+
+    const rankCases = [
+      ['中伝', 11], ['十段', 10], ['皆伝', 12], ['一級', 0], ['七級', -6],
+    ];
+    for (const [label, rank] of rankCases) {
+      const converted = composeV3Profile({ iidx_id: 'ABC', sp_rank: label, dp_rank: label }, { user: {}, dp: [], sp: [] }, null);
+      assert.equal(converted.user.sp_rank, rank, `sp_rank ${label}`);
+      assert.equal(converted.user.dp_rank, rank, `dp_rank ${label}`);
+    }
+    const cdnRanks = { user: { sp_rank: 4, dp_rank: -2 }, dp: [], sp: [] };
+    const missingRanks = composeV3Profile({ iidx_id: 'ABC', sp_rank: '-', dp_rank: '-' }, cdnRanks, null);
+    assert.equal(missingRanks.user.sp_rank, 4);
+    assert.equal(missingRanks.user.dp_rank, -2);
+    const integerRanks = composeV3Profile({ iidx_id: 'ABC', sp_rank: 7, dp_rank: -8 }, cdnRanks, null);
+    assert.equal(integerRanks.user.sp_rank, 7);
+    assert.equal(integerRanks.user.dp_rank, -8);
+    const noCdnRank = composeV3Profile({ iidx_id: 'ABC', sp_rank: '-' }, null, null);
+    assert.equal(noCdnRank.user.sp_rank, undefined);
+    assert.equal(Object.hasOwn(noCdnRank.user, 'sp_rank'), false);
   } finally { await rm(fixture, { recursive: true, force: true }); }
 });

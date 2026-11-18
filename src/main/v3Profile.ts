@@ -1,4 +1,5 @@
 import { norm } from '../shared/match';
+import { DAN_NAMES, danIndexToRankInt } from '../shared/profileOffsets';
 import { buildRemoteRecentRows } from './remoteRecent';
 
 type AnyRecord = Record<string, any>;
@@ -39,7 +40,14 @@ export function composeV3Profile(remote: AnyRecord, cdn: AnyRecord | null, songI
   out.user = { ...(out.user || {}) };
   const fields: Record<string, string> = { dj_name: 'dj_name', star: 'star_estimate', native_star: 'native_star', ereter_star: 'ereter_star', r_star: 'r_star', sp_cpi: 'sp_cpi', sp_star: 'sp_star', sp_rank: 'sp_rank', dp_rank: 'dp_rank' };
   for (const [to, from] of Object.entries(fields)) {
-    if (remote[from] !== null && remote[from] !== undefined) out.user[to] = remote[from];
+    if (to === 'sp_rank' || to === 'dp_rank') {
+      const value = remote[from];
+      if (Number.isInteger(value) && value >= -8 && value <= 12) out.user[to] = value;
+      else if (typeof value === 'string') {
+        const index = DAN_NAMES.indexOf(value);
+        if (index !== -1) out.user[to] = danIndexToRankInt(index);
+      }
+    } else if (remote[from] !== null && remote[from] !== undefined) out.user[to] = remote[from];
   }
   if (out.user.iidx_id == null) out.user.iidx_id = remote.iidx_id ?? null;
   const normalizeUserId = (value: unknown): string => String(value ?? '').replace(/-/g, '').trim().toUpperCase();
