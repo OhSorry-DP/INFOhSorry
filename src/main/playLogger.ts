@@ -335,7 +335,7 @@ export function startPlayLogger(opts: PlayLoggerOptions): () => void {
       gauge: [gauge[0], gauge[1]],
       source: play.source,
       ...versions,
-      playSpeed,
+      playSpeed: speedChanged && play.source === 'playdata' ? 1 : playSpeed,
       laneOrderP1,
       laneOrderP2,
     }, activeLayout.battleFlagDelta);

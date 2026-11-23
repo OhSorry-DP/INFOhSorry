@@ -22,10 +22,11 @@ function fixture() {
   const timers = new Map();
   const s = { pid: 1, id: 'A123456789012', marker: true, playing: true, song: 1,
     mtimeMs: 1, size: 10, missing: false, invalid: false, racing: false, fail: '', memoryFail: false,
-    rows: [], details: [], logs: [], closed: [], appends: 0, scans: 0, stats: 0, versions: 0, addresses: [], laneFailP1: false, laneFailP2: false, laneP1: [0,1,2,3,4,5,6], laneP2: [6,5,4,3,2,1,0], header: '', headerWritten: false, selectLayout: null, selectionCalls: 0, songEntries: [] };
+    rows: [], details: [], logs: [], closed: [], appends: 0, scans: 0, stats: 0, versions: 0, addresses: [], laneFailP1: false, laneFailP2: false, laneP1: [0,1,2,3,4,5,6], laneP2: [6,5,4,3,2,1,0], header: '', headerWritten: false, selectLayout: null, selectionCalls: 0, songEntries: [],
+    judge16: null, playData: null, currentSong: null, speedStep: 10, battle: false };
   const fs = {
     statSync() { s.stats++; if (s.missing) throw Error('missing'); return { mtimeMs: s.mtimeMs, size: s.size }; },
-    readFileSync(file) { if (String(file).endsWith('plays.csv')) return s.header; if (s.racing) s.mtimeMs++; return s.invalid ? '' : ['judgeData','playSettings','playData','songList'].map((k,i) => `${k}=0x${(0x140001000n + BigInt(i * 4096)).toString(16)}`).join('\n'); },
+    readFileSync(file) { if (String(file).endsWith('plays.csv')) return s.header; if (s.racing) s.mtimeMs++; return s.invalid ? '' : ['judgeData','playSettings','playData','songList'].map((k,i) => `${k}=0x${(0x140001000n + BigInt(i * 4096)).toString(16)}`).join('\n') + '\ncurrentSong=0x140003100'; },
     existsSync: () => s.header.length > 0,
     mkdirSync() { if (s.fail === 'mkdir') throw Error('mkdir'); },
     writeFileSync(file, text) { if (s.fail === 'header') throw Error('header'); s.header = text; },
@@ -44,16 +45,21 @@ function fixture() {
           const o = entry.index * entry.stride;
           if (o + entry.stride > size) continue;
           b.writeInt32LE(entry.id, o + entry.idOffset);
-          b.writeInt32LE(entry.notes ?? 100, o + entry.noteOffset);
+          for (let d = 0; d < 10; d++) b.writeInt32LE(entry.noteCounts?.[d] ?? entry.notes ?? 100, o + entry.noteOffset + d * 4);
           b.write(entry.title ?? 'Tune', o, 'utf16le');
         }
-      } else if (size === 96) {
+      } else if (address === 0x140001000n && size === 64 && s.judge16) s.judge16.forEach((v,i) => b.writeInt32LE(v,i*4));
+      else if (address === 0x140001000n + BigInt(77 * 4) && size === 8) { b.writeInt32LE(s.gauge?.[0] ?? 0, 0); b.writeInt32LE(s.gauge?.[1] ?? 0, 4); }
+      else if (address === 0x140002000n && size === 44) { if (s.battle) b.writeInt32LE(1, 0x28); }
+      else if (address === 0x140003000n && size === 32 && s.playData) s.playData.forEach((v,i) => b.writeInt32LE(v,i*4));
+      else if (address === 0x140003100n && size === 20 && s.currentSong) s.currentSong.forEach((v,i) => b.writeInt32LE(v,i*4));
+      else if (size === 96) {
         s.scans++;
         if (s.marker) for (const i of [0,8,16]) b.writeInt32LE(20000,i);
       } else if (address === 0x1400010b0n + BigInt(s.markerOffset ?? 0)) b.writeInt32LE(s.playing ? 1 : 0);
       else if (address === 0x140001fe8n) b.writeInt32LE(0);
-      else if (address === 0x140003000n) b.writeInt32LE(s.song);
-      else if (address === 0x1400037a0n + BigInt(s.speedOffset ?? 0)) b.writeInt32LE(10); // 속도 단계 10 (1.00)
+      else if (address === 0x140003000n && !s.playData) b.writeInt32LE(s.song);
+      else if (address === 0x1400037a0n + BigInt(s.speedOffset ?? 0)) b.writeInt32LE(s.speedStep); // 속도 단계
       if (s.memoryFail && size === 64) throw Error('memory');
       if (s.detailFail && size === 192) throw Error('detail');
       return b;
@@ -180,6 +186,47 @@ test('only recognized 19, 21, and 22 column headers are upgraded while old data 
   assert.equal(f.s.header, 'unknown\r\nlegacy,data\n'); f.stop();
 });
 const fields = row => row.trim().split(',').map(x => x.replace(/^"|"$/g,''));
+
+function speedFixture({ step = 0, pd = [30006,3,800,50,300,200,4,0], judge = [300,200,100,20,30,0,0,0,0,0], cs = [30006,3,0,14,1500], notes = [1500,2000], battle = false } = {}) {
+  const f = fixture();
+  f.s.speedStep = step; f.s.playData = pd; f.s.currentSong = cs; f.s.judge16 = [...judge, ...Array(6).fill(0)]; f.s.battle = battle;
+  const chartNotes = Array(10).fill(100); chartNotes[3] = notes[0]; chartNotes[8] = notes[1];
+  f.s.songEntries = [{ index: 0, stride: play.PLAY_LOG_LAYOUT.songStride, idOffset: play.PLAY_LOG_LAYOUT.songIdOffset,
+    noteOffset: play.PLAY_LOG_LAYOUT.songNoteOffset, id: cs[0], title: 'Speed fixture', noteCounts: chartNotes }];
+  f.advance(2000); f.result();
+  return f;
+}
+
+test('일치하는 등속 PlayData는 기록 source와 점수를 유지하고 속도 CSV를 1.00으로 저장한다', () => {
+  const f = speedFixture(); const row = fields(f.s.rows[0]);
+  assert.equal(row[18], 'playdata', row.join('|')); assert.equal(row[9], '4'); assert.equal(row[5], '800'); assert.equal(row[8], '50'); assert.equal(row[21], '1.00'); f.stop();
+});
+
+test('불일치 또는 빈 PlayData는 CurrentSong 기록과 실제 배속을 유지한다', () => {
+  const empty = speedFixture({ step: 16, pd: Array(8).fill(0) });
+  let row = fields(empty.s.rows[0]); assert.equal(row[18], 'currentsong'); assert.equal(row[9], '-1'); assert.equal(row[21], '0.70'); empty.stop();
+  for (const pd of [[30007,3,800,50,300,200,4,0], [30006,8,800,50,300,200,4,0], [30006,3,801,50,300,200,4,0], [30006,3,800,50,299,200,4,0], [30006,3,800,50,300,202,4,0], [30006,3,800,49,300,200,4,0]]) {
+    const f = speedFixture({ pd }); row = fields(f.s.rows[0]);
+    assert.equal(row[18], 'currentsong'); assert.equal(row[21], '1.50'); f.stop();
+  }
+});
+
+test('차트 노트가 구별되는 DP 일치 PlayData는 DPA와 등속 CSV로 저장한다', () => {
+  const f = speedFixture({ cs: [30006,3,0,14,2000], judge: [300,200,100,20,30,400,250,120,10,15], pd: [30006,8,1850,75,700,450,4,0], notes: [1500,2000] });
+  const row = fields(f.s.rows[0]); assert.equal(row[18], 'playdata'); assert.equal(row[3], 'DPA'); assert.equal(row[5], '1850'); assert.equal(row[21], '1.00'); f.stop();
+});
+
+test('battle 기록은 PlayData가 일치해도 CurrentSong 및 실제 배속을 쓴다', () => {
+  const f = speedFixture({ battle: true }); const row = fields(f.s.rows[0]);
+  assert.equal(row[18], 'currentsong'); assert.equal(row[9], '-1'); assert.equal(row[21], '1.50'); f.stop();
+});
+
+test('기존 단계 10 PlayData 속도와 판정 승격 경계가 유지된다', () => {
+  const normal = speedFixture({ step: 10 }); let row = fields(normal.s.rows[0]);
+  assert.equal(row[18], 'playdata'); assert.equal(row[21], '1.00'); normal.stop();
+  // 이전 판의 PlayData가 이번 판과 완전히 같은 값이면 메모리만으로 구분할 수 없고, 이 경우에도 일치 판정 결과를 낸다.
+  const sameStale = speedFixture(); row = fields(sameStale.s.rows[0]); assert.equal(row[18], 'playdata'); sameStale.stop();
+});
 
 test('정상 500ms tick과 결과 전환 1500ms 저장 유지', () => {
   const f = fixture(); f.advance(1999); assert.equal(f.s.stats,0);
