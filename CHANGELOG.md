@@ -8,6 +8,14 @@ INFINITAS DP 뷰어 앱의 버전별 변경 내역입니다. 사용 방법은 [R
 - `composeV3Profile` 에서 단위만 `DAN_NAMES`·`danIndexToRankInt` 로 정수로 바꿔 넣는다. `-`·모르는 값은 덮어쓰지 않아 CDN 값을 유지한다. `/api/me` 출력은 그대로다.
 - 검증: `v3Profile-cache.test.mjs` 통과, 변이(한자 그대로 복사) 검출.
 
+### 미릴리스 — 2026-11-23 등속 판이 배속 판으로 잘못 기록되던 문제 수정
+
+실제로 등속으로 친 판의 속도 단계값이 1.00 이 아니게 읽히면 `source=currentsong`·`clear_lamp=-1`·`play_speed=1.50` 처럼 기록돼 램프가 사라지고 DBR·자동 계산에서도 빠졌다.
+
+- 비배틀 배속 판에서 CurrentSong·판정과 PlayData 를 교차 검증해, 곡·난이도·EX·PGREAT·GREAT·미스가 모두 맞는 경우에만 PlayData 기록으로 승격한다. 차트의 SP·DP 노트 수로 난이도를 확정할 수 없는 경우에는 승격하지 않는다.
+- 승격 성공 시 기존 PlayData 점수·램프와 `source=playdata` 를 유지하고 CSV `play_speed` 는 읽힌 속도 단계값 대신 `1.00` 으로 보정한다. 검증 실패 시 기존 CurrentSong·판정, 램프 `-1`, `source=currentsong` 경로와 읽힌 속도 값을 그대로 기록한다. 배틀은 계속 CurrentSong 경로를 사용한다.
+- 적용 범위는 비배틀 `speedChanged` 판이다. 기존 등속 판의 PlayData 기록과 `isNormalSpeedPlay` 는 변경하지 않았다. 같은 곡·난이도와 집계까지 일치하는 이전 판의 잔존 PlayData 는 메모리만으로 구별할 수 없다.
+
 ### 0.0.165 — 2026-11-16 앱 아이콘 교체
 
 - 선물받은 오소리 심볼(톱니 테두리)로 `ohsorry.ico`(16·32·48·256)·`ohsorry.png`(1024)를 바꿨다. exe·창·작업표시줄·설치기 아이콘에 쓰인다.
