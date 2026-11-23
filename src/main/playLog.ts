@@ -127,6 +127,7 @@ export interface ResolvedPlay {
 //   배틀과 같은 방식(CurrentSong + 판정 블록)으로 만든다. 다만 DP 일 수 있어 난이도는 노트 수로 SP/DP 를 가린다:
 //   CurrentSong 노트 수가 곡 목록의 DP 차트 노트 수와 같고 SP 와 다르면 DP(난이도 = 인덱스 + 5), 아니면 SP.
 //   둘 다 같거나 못 찾으면 P2 판정 합이 0 보다 크면 DP 로 본다.
+//   단, PlayData 가 이번 판(곡 ID·난이도·EX·PGREAT·GREAT·미스)과 일치하면 게임이 저장한 등속 판이므로 PlayData 를 쓴다(속도 단계값 오독 대비).
 // - 그 외 배틀이 아니면 PlayData 를 그대로 쓴다.
 // - 어느 쪽도 쓸 수 없으면 저장할 플레이가 아니므로 null.
 export function resolvePlay(input: {
@@ -165,6 +166,26 @@ export function resolvePlay(input: {
     const isDp = n && n.dp !== n.sp && (cs[4] === n.dp || cs[4] === n.sp) ? cs[4] === n.dp : p2 > 0;
     const pgreat = j[0] + j[5];
     const great = j[1] + j[6];
+    const pdValues = pd.slice(0, 7);
+    const compareValues = [...pdValues, ...cs.slice(0, 5), ...j.slice(0, 10)];
+    const validCompareValues = compareValues.every(Number.isFinite) && compareValues.every(Number.isInteger);
+    const validCharts = !!n && Number.isFinite(n.sp) && Number.isInteger(n.sp) && n.sp > 0
+      && Number.isFinite(n.dp) && Number.isInteger(n.dp) && n.dp > 0 && n.sp !== n.dp;
+    const expectedDiff = isDp ? cs[1] + 5 : cs[1];
+    const judgeMiss = j[3] + j[4] + j[8] + j[9];
+    const aggregates = [pgreat, great, 2 * pgreat + great, judgeMiss];
+    const matchesPlayData = pd.length >= 7 && cs.length >= 5 && j.length >= 10
+      && validCompareValues && validCharts
+      && (cs[4] === n.sp || cs[4] === n.dp)
+      && pd[0] > 0 && cs[0] > 0 && pd[0] === cs[0]
+      && cs[1] >= 0 && cs[1] <= 4
+      && (pd[1] === cs[1] || pd[1] === cs[1] + 5) && pd[1] === expectedDiff
+      && pd[2] === aggregates[2] && pd[3] === judgeMiss
+      && pd[4] === pgreat && pd[5] === great
+      && aggregates.every(value => value >= 0) && aggregates.some(value => value > 0);
+    if (matchesPlayData) {
+      return { songId: pd[0], diff: pd[1], exScore: pd[2], miss: pd[3], pgreat: pd[4], great: pd[5], lamp: pd[6], source: 'playdata', currentNotes: null };
+    }
     return {
       songId: cs[0],
       diff: isDp ? cs[1] + 5 : cs[1],

@@ -293,3 +293,91 @@ test('배속 != 1.00 이라도 CurrentSong 이 비면 null, 배속 1.00 이면 �
   assert.equal(resolvePlay({ playData: zero, currentSong: [0, 0, 0, 0, 0], judge16: j, battle: false, speedChanged: true }), null);
   assert.equal(resolvePlay({ playData: zero, currentSong: [30006, 3, 0, 14, 2000], judge16: j, battle: false, speedChanged: false }), null);
 });
+
+const CROSS_CS = [30006, 3, 0, 14, 1500];
+const CROSS_JUDGE = [300, 200, 100, 20, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+const CROSS_PD = [30006, 3, 800, 50, 300, 200, 4, 0];
+const CROSS_CHARTS = { sp: 1500, dp: 2000 };
+
+test('배속 변경: 일치하는 PlayData 는 원래 판정과 램프를 보존하고, 불일치는 CurrentSong 경로를 쓴다', () => {
+  const input = { playData: CROSS_PD, currentSong: CROSS_CS, judge16: CROSS_JUDGE, battle: false, speedChanged: true, chartNotes: CROSS_CHARTS };
+  const matched = resolvePlay(input);
+  assert.equal(matched.source, 'playdata');
+  assert.equal(matched.exScore, 800);
+  assert.equal(matched.miss, 50);
+  assert.equal(matched.lamp, 4);
+  assert.equal(formatPlaySpeed(playSpeedFromSettingValue(10)), '1.00');
+  for (const stale of [
+    [30007, 3, 800, 50, 300, 200, 4, 0],
+    [30006, 8, 800, 50, 300, 200, 4, 0],
+    [30006, 3, 801, 50, 299, 202, 4, 0],
+    [30006, 3, 800, 49, 300, 200, 4, 0],
+  ]) {
+    const result = resolvePlay({ ...input, playData: stale });
+    assert.equal(result.source, 'currentsong');
+    assert.equal(formatPlaySpeed(playSpeedFromSettingValue(0)), '1.50');
+  }
+  // 완전히 같은 값이 이전 판에서 남은 PlayData 인지는 관측값만으로 구별할 수 없으며, 일치한 PlayData 결과를 낸다.
+  assert.equal(resolvePlay({ ...input, playData: [...CROSS_PD] }).source, 'playdata');
+});
+
+test('배속 변경: 빈 PlayData 는 CurrentSong 을 쓰며, 속도 10의 기존 PlayData 경로를 유지한다', () => {
+  const zero = new Array(8).fill(0);
+  const fallback = resolvePlay({ playData: zero, currentSong: CROSS_CS, judge16: CROSS_JUDGE, battle: false, speedChanged: true, chartNotes: CROSS_CHARTS });
+  assert.equal(fallback.source, 'currentsong');
+  assert.equal(fallback.lamp, -1);
+  assert.equal(formatPlaySpeed(playSpeedFromSettingValue(16)), '0.70');
+  const normal = resolvePlay({ playData: CROSS_PD, currentSong: CROSS_CS, judge16: CROSS_JUDGE, battle: false, speedChanged: false });
+  assert.equal(normal.source, 'playdata');
+});
+
+test('배속 변경: 검증된 DP PlayData 를 쓰고 CurrentSong SP 인덱스에 5를 더한다', () => {
+  const cs = [30006, 3, 0, 14, 2000];
+  const judge = [300, 200, 100, 20, 30, 400, 250, 120, 10, 15, 0, 0, 0, 0, 0, 0];
+  const pd = [30006, 8, 1850, 75, 700, 450, 4, 0];
+  const result = resolvePlay({ playData: pd, currentSong: cs, judge16: judge, battle: false, speedChanged: true, chartNotes: CROSS_CHARTS });
+  assert.equal(result.source, 'playdata');
+  assert.equal(result.diff, 8);
+  assert.equal(result.exScore, 1850);
+  assert.equal(result.lamp, 4);
+  assert.equal(formatPlaySpeed(playSpeedFromSettingValue(10)), '1.00');
+});
+
+test('배속 변경: 배틀 우선, 모호한 차트·누락·짧은 판정·전부 0은 승격하지 않는다', () => {
+  const battle = resolvePlay({ playData: CROSS_PD, currentSong: CROSS_CS, judge16: CROSS_JUDGE, battle: true, speedChanged: true, chartNotes: CROSS_CHARTS });
+  assert.equal(battle.source, 'currentsong');
+  assert.equal(battle.lamp, -1);
+  assert.equal(formatPlaySpeed(playSpeedFromSettingValue(0)), '1.50');
+  const allZeroJudge = new Array(16).fill(0);
+  for (const variant of [
+    { chartNotes: { sp: 1500, dp: 1500 } },
+    { chartNotes: undefined },
+    { judge16: CROSS_JUDGE.slice(0, 9) },
+    { judge16: allZeroJudge },
+  ]) {
+    const result = resolvePlay({ playData: CROSS_PD, currentSong: CROSS_CS, judge16: CROSS_JUDGE, battle: false, speedChanged: true, chartNotes: CROSS_CHARTS, ...variant });
+    assert.notEqual(result?.source, 'playdata');
+  }
+});
+
+test('배속 변경: 비교 입력은 유한 정수·필수 길이·양수 ID와 노트 수를 요구한다', () => {
+  const input = { playData: CROSS_PD, currentSong: CROSS_CS, judge16: CROSS_JUDGE, battle: false, speedChanged: true, chartNotes: CROSS_CHARTS };
+  const invalids = [
+    { currentSong: [0, 3, 0, 14, 1500] },
+    { playData: [30006, 3, 800, 50, 300, 200] },
+    { currentSong: CROSS_CS.slice(0, 4) },
+    { judge16: CROSS_JUDGE.slice(0, 9) },
+    { playData: [30006, 3, 800.5, 50, 300, 200, 4, 0] },
+    { currentSong: [30006, 3, 0, 14, NaN] },
+    { chartNotes: { sp: 0, dp: 2000 } },
+    { chartNotes: { sp: 1500, dp: 1500 } },
+    { currentSong: [30006, 3, 0, 14, 1800] },
+  ];
+  for (const override of invalids) {
+    const { expectsPlayData = false, ...values } = override;
+    const result = resolvePlay({ ...input, ...values });
+    assert.equal(result?.source === 'playdata', expectsPlayData);
+    if (values.currentSong?.[0] === 0 || values.judge16?.length < 10) assert.equal(result, null);
+    else if (!expectsPlayData) assert.equal(result?.source, 'currentsong');
+  }
+});
