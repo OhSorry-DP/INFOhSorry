@@ -352,6 +352,25 @@ const actualCsv = `timestamp,song_id,title,difficulty,notes,ex_score,pgreat,grea
 const actualCsvWithFinalLf = actualCsv.slice(0, -1) + String.fromCharCode(10);
 const actualRows = () => sync().parseRecentPlays(actualCsvWithFinalLf.replaceAll(String.fromCharCode(10), String.fromCharCode(13, 10)));
 const p1With = (r, index, value) => { const words = r.settings_p1_11.split(' '); words[index] = String(value); return { ...r, settings_p1_11: words.join(' ') }; };
+test('aborted 마지막 DBR 행은 실제 판별기에서 제외된다', async () => {
+  const api = sync(); const valid = actualRows()[0]; const aborted = { ...valid, timestamp: 'aborted', source: 'aborted' }; const calls = [];
+  assert.equal(api.decodeBattleRandomPlay(aborted), null);
+  await api.uploadAutomaticDbr([aborted], 'C123456789012', async () => true, undefined, async () => 'token', async (_url, options) => { calls.push(JSON.parse(options.body)); return { ok: true }; }, async () => new Map([[OhsorryNorm.norm(valid.title), [{ song_id: 9001, title: valid.title, ac: 2, legen: 0 }]]]));
+  assert.equal(calls.length, 0);
+});
+test('최근 DBR 배열은 aborted를 제외하고 정상 후보를 전송한다', async () => {
+  const api = sync(); const valid = actualRows()[0]; const aborted = { ...valid, timestamp: 'aborted', source: 'aborted' }; const calls = [];
+  await api.uploadAutomaticDbr([valid, aborted], 'C123456789012', async () => true, undefined, async () => 'token', async (_url, options) => { calls.push(JSON.parse(options.body)); return { ok: true }; }, async () => new Map([[OhsorryNorm.norm(valid.title), [{ song_id: 9001, title: valid.title, ac: 2, legen: 0 }]]]));
+  assert.equal(calls.length, 1); assert.deepEqual(calls[0], { song_id: 9001, diff: 3, lamp: 1, ex_score: 1637, improvements_only: true });
+});
+test('aborted 행과 같은 timestamp의 상세는 일반 업로드에서 보존된다', async () => {
+  const api = sync({ AbortController, setTimeout, clearTimeout }); const aborted = { ...actualRows()[0], timestamp: 'same-time', source: 'aborted' };
+  const detail = { v: 1, timestamp: 'same-time', complete: false, samples: 2, dt_ms: 16, p1: { judge16: [1] }, p2: {} };
+  const plays = api.buildUploadPlays({ ok: true, csv: csv([aborted]), details: [detail] }); const calls = [];
+  assert.equal(plays.length, 1); assert.equal(plays[0].source, 'aborted'); assert.deepEqual(plain(plays[0].detail), detail);
+  const result = await api.uploadAutomaticPlays(plays, 'C123456789012', async () => true, async () => 'token', async (_url, options) => { calls.push(JSON.parse(options.body)); return { ok: true }; });
+  assert.equal(result.ok, true); assert.equal(calls.length, 1); assert.equal(calls[0].plays[0].source, 'aborted'); assert.deepEqual(calls[0].plays[0].detail, detail);
+});
 test('실제 19열 3줄: Bang Pad DBR 램프 변환, 부적격 두 줄도 plays 유지', async () => {
   const api = sync(); const rows = api.parseRecentPlays(actualCsvWithFinalLf.replaceAll(String.fromCharCode(10), String.fromCharCode(13, 10)));
   assert.equal(keys.length, 22); assert.equal(rows.length, 3);
@@ -737,6 +756,7 @@ test('saveOnce 실제 저장 경계: A→B 경로, 미취득 생략, append 성�
     readBytes(_handle, address, size) {
       const buffer = Buffer.alloc(size);
       if (size === 96) for (const offset of [0,8,16]) buffer.writeInt32LE(20000, offset);
+      else if (address === 0x140001000n && size === 64) buffer.writeInt32LE(1);
       else if (address === 0x1400010b0n) buffer.writeInt32LE(phase ? 0 : 1);
       else if (address === 0x140001fe8n) buffer.writeInt32LE(0);
       return buffer;
@@ -747,7 +767,7 @@ test('saveOnce 실제 저장 경계: A→B 경로, 미취득 생략, append 성�
     existsSync: p => files.has(p), mkdirSync() {}, writeFileSync: (p, value) => files.set(p, Buffer.from(value)),
     appendFileSync: (p, value) => { if (fail) throw new Error('append failed'); const prior = files.get(p) ?? Buffer.alloc(0); files.set(p, Buffer.concat([prior, Buffer.from(value)])); },
   }, path: { dirname: p => path.dirname(p) }, './accountTsvStore': { accountPlayCsvPath: store.accountPlayCsvPath, accountPlayDetailPath: () => '/fixture/detail.json' },
-  './playDetail': { LANE_BLOCK_WORDS: 0, PLAY_DETAIL_LAYOUT: {}, PlayDetailTracker: class {} },
+  './playDetail': { LANE_BLOCK_WORDS: 0, PLAY_DETAIL_LAYOUT: {}, PlayDetailTracker: class { freeze() {} frozenSample() { return null; } } },
   './memory': memory, './playLog': load(read('../../main/playLog.ts')),
   '../shared/uploadSnapshot': shared }, {
     performance: { now: () => clock }, Date, setTimeout: scheduleTimer, clearTimeout: timerId => timers.delete(timerId),

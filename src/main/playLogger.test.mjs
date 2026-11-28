@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
 import ts from 'typescript';
 
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -17,13 +18,13 @@ function load(source, dependencies = {}, globals = {}) {
 const shared = load(read('../shared/uploadSnapshot.ts'));
 const play = load(read('./playLog.ts'));
 const detail = load(read('./playDetail.ts'));
-function fixture() {
+function fixture(loggerSource = read('./playLogger.ts')) {
   let now = 0, serial = 0;
   const timers = new Map();
   const s = { pid: 1, id: 'A123456789012', marker: true, playing: true, song: 1,
     mtimeMs: 1, size: 10, missing: false, invalid: false, racing: false, fail: '', memoryFail: false,
     rows: [], details: [], logs: [], closed: [], appends: 0, scans: 0, stats: 0, versions: 0, addresses: [], laneFailP1: false, laneFailP2: false, laneP1: [0,1,2,3,4,5,6], laneP2: [6,5,4,3,2,1,0], header: '', headerWritten: false, selectLayout: null, selectionCalls: 0, songEntries: [],
-    judge16: null, playData: null, currentSong: null, speedStep: 10, battle: false };
+    judge16: [1, ...Array(15).fill(0)], playData: null, currentSong: null, speedStep: 10, battle: false };
   const fs = {
     statSync() { s.stats++; if (s.missing) throw Error('missing'); return { mtimeMs: s.mtimeMs, size: s.size }; },
     readFileSync(file) { if (String(file).endsWith('plays.csv')) return s.header; if (s.racing) s.mtimeMs++; return s.invalid ? '' : ['judgeData','playSettings','playData','songList'].map((k,i) => `${k}=0x${(0x140001000n + BigInt(i * 4096)).toString(16)}`).join('\n') + '\ncurrentSong=0x140003100'; },
@@ -53,6 +54,7 @@ function fixture() {
       else if (address === 0x140002000n && size === 44) { if (s.battle) b.writeInt32LE(1, 0x28); }
       else if (address === 0x140003000n && size === 32 && s.playData) s.playData.forEach((v,i) => b.writeInt32LE(v,i*4));
       else if (address === 0x140003100n && size === 20 && s.currentSong) s.currentSong.forEach((v,i) => b.writeInt32LE(v,i*4));
+      else if (address === 0x140001000n + BigInt(detail.PLAY_DETAIL_LAYOUT.laneWordsP1 * 4) && size === 192 && s.detailLaneP1) s.detailLaneP1.forEach((v,i) => b.writeInt32LE(v,i*4));
       else if (size === 96) {
         s.scans++;
         if (s.marker) for (const i of [0,8,16]) b.writeInt32LE(20000,i);
@@ -65,7 +67,7 @@ function fixture() {
       return b;
     },
   };
-  const api = load(read('./playLogger.ts'), { fs, path: { dirname: () => '/users' },
+  const api = load(loggerSource, { fs, path: { dirname: () => '/users' },
     './accountTsvStore': { accountPlayCsvPath: id => `/users/${id}/plays.csv`, accountPlayDetailPath: id => `/users/${id}/plays_detail.jsonl` }, './memory': memory,
     './playLog': play, './playDetail': detail, '../shared/uploadSnapshot': shared }, {
     performance: { now: () => now },
@@ -238,8 +240,8 @@ test('정상 500ms tick과 결과 전환 1500ms 저장 유지', () => {
 });
 
 test('플레이 중 샘플링한 상세가 plays.csv 와 같은 timestamp 로 plays_detail.jsonl 에 한 줄 저장된다', () => {
-  const f = fixture(); f.advance(2000); f.advance(2100); // 플레이 중: 4ms 샘플러 동작
-  f.result();
+  const f = fixture(); f.s.judge16 = Array(16).fill(0); f.advance(2000); f.advance(2100);
+  f.s.judge16[0] = 1; f.s.detailLaneP1 = [1, ...Array(47).fill(0)]; f.result();
   assert.equal(f.s.rows.length, 1); assert.equal(f.s.details.length, 1);
   const d = JSON.parse(f.s.details[0]);
   assert.equal(d.timestamp, fields(f.s.rows[0])[0]);
@@ -335,4 +337,46 @@ test('offsets mtime/size/삭제와 busy 후 재독, 주소와 marker 초기화',
   f.s.missing=false; f.s.playing=true; f.advance(7000); assert.equal(f.s.scans,4);
   assert.equal(f.s.versions,1); assert.equal(f.s.rows.length,2);
   assert.equal(f.s.closed.length,4); f.stop();
+});
+
+
+test('S1: zero judgments skip all output', () => {
+  const f = fixture(); f.s.judge16 = Array(16).fill(0); f.advance(2000); f.advance(2600); f.result();
+  assert.equal(f.s.rows.length, 0); assert.equal(f.s.details.length, 0); assert.equal(f.s.appends, 0);
+  assert.equal(f.s.logs.filter(x => x.includes('[playlog] error ')).length, 0); f.stop();
+});
+
+test('S2: reset preserves judgments, layout and detail timestamp', () => {
+  const f = fixture(); f.s.judge16 = Array(16).fill(0); f.advance(2000);
+  f.s.judge16 = [3,2,1,1,4,0,0,0,0,0,0,0,0,0,0,0]; f.advance(2600);
+  f.s.judge16 = Array(16).fill(0); f.advance(2700); f.result();
+  assert.equal(f.s.rows.length, 1); assert.equal(f.s.details.length, 1); assert.equal(f.s.appends, 1);
+  const row = fields(f.s.rows[0]); assert.deepEqual(row.slice(5,10), ['8','3','2','5','1']);
+  assert.equal(row[18], 'aborted'); assert.deepEqual(row.slice(-2), ['0123456','6543210']);
+  const detailRow = JSON.parse(f.s.details[0]); assert.equal(detailRow.timestamp, row[0]);
+  assert.equal(detailRow.p1.lanes.length, 8); f.stop();
+});
+
+test('normal CSV matches HEAD byte for byte', () => {
+  const head = execFileSync('git', ['show', '582fd6caf0e49bad2a6d55be1f1bb7e14c544606:src/main/playLogger.ts'], { encoding: 'utf8' });
+  const before = fixture(head); const after = fixture();
+  for (const f of [before, after]) { f.advance(2000); f.advance(2600); f.result(); }
+  assert.deepEqual(after.s.rows, before.s.rows); assert.equal(after.s.rows.length, 1); before.stop(); after.stop();
+});
+
+test('next play cannot contaminate the saved play', () => {
+  const f = fixture(); f.s.judge16 = Array(16).fill(0); f.advance(2000);
+  f.s.judge16 = [3,2,1,1,4,0,0,0,0,0,0,0,0,0,0,0]; f.advance(2600);
+  f.s.playing = false; f.advance(3000);
+  f.s.playing = true; f.s.song = 999; f.s.judge16 = [99, ...Array(15).fill(0)]; f.s.laneP1 = [6,5,4,3,2,1,0]; f.advance(4500);
+  assert.equal(f.s.rows.length, 1); const row = fields(f.s.rows[0]);
+  assert.equal(row[1], '1'); assert.equal(row[5], '8'); assert.equal(row[18], 'aborted'); assert.equal(row[22], '0123456');
+  assert.equal(JSON.parse(f.s.details[0]).timestamp, row[0]); f.stop();
+});
+
+test('miss-only play is saved as S2', () => {
+  const f = fixture(); f.s.judge16 = Array(16).fill(0); f.advance(2000);
+  f.s.judge16[4] = 2; f.advance(2600); f.s.judge16 = Array(16).fill(0); f.advance(2700); f.result();
+  assert.equal(f.s.rows.length, 1); const row = fields(f.s.rows[0]);
+  assert.equal(row[5], '0'); assert.equal(row[8], '2'); assert.equal(row[9], '1'); assert.equal(row[18], 'aborted'); f.stop();
 });
