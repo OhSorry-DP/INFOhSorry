@@ -52,6 +52,17 @@ export type PlayState = 'playing' | 'select' | 'result';
 // 한 줄의 곡·점수 정보를 어느 블록에서 얻었는가: PlayData(일반) / CurrentSong + 판정 블록(배틀)
 export type PlaySource = 'playdata' | 'currentsong';
 
+export function aggregateAbortedJudge(judge16: number[]): { pgreat: number; great: number; exScore: number; miss: number } {
+  const pgreat = judge16[0] + judge16[5];
+  const great = judge16[1] + judge16[6];
+  return {
+    pgreat,
+    great,
+    exScore: 2 * pgreat + great,
+    miss: judge16[3] + judge16[4] + judge16[8] + judge16[9],
+  };
+}
+
 const OFFSET_KEYS: Record<string, OffsetKey> = {
   songlist: 'songList',
   judgedata: 'judgeData',
@@ -221,7 +232,7 @@ export interface PlaySnapshot {
   p1Settings: number[];
   p2Settings: number[];
   gauge: [number, number];
-  source: PlaySource;
+  source: PlaySource | 'aborted';   // aborted = 치다가 재시작·종료한 판(DBR 자동 저장 제외)
   appVersion: string;
   gameVersion: string;
   /** 곡 재생 속도 배율 (0.7 = 0.7배). 읽지 못했으면 null/생략 */
