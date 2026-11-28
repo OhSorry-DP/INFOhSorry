@@ -68,6 +68,45 @@ export class PlayDetailTracker {
   private samples = 0;
   private firstAt = 0;
   private lastAt = 0;
+  private frozen: {
+    sample: DetailSample;
+    acc: [SideAcc, SideAcc];
+    started: boolean;
+    samples: number;
+    firstAt: number;
+    lastAt: number;
+  } | null = null;
+
+  private cloneSample(s: DetailSample): DetailSample {
+    return { judge: [...s.judge], p1Lanes: [...s.p1Lanes], p2Lanes: [...s.p2Lanes], at: s.at };
+  }
+
+  private cloneAcc(acc: SideAcc): SideAcc {
+    return {
+      carry: { ...acc.carry, laneGr: [...acc.carry.laneGr], laneGd: [...acc.carry.laneGd] },
+      fs: [...acc.fs] as FsCounts,
+      unresolved: acc.unresolved,
+      laneFs: acc.laneFs.map(r => [...r] as FsCounts),
+      laneUnresolved: acc.laneUnresolved,
+    };
+  }
+
+  freeze(): void {
+    if (this.frozen || !this.prev) return;
+    if (judgeTotal(this.prev.judge, 0) + judgeTotal(this.prev.judge, 1) <= 0) return;
+    this.frozen = {
+      sample: this.cloneSample(this.prev),
+      acc: [this.cloneAcc(this.acc[0]), this.cloneAcc(this.acc[1])],
+      started: this.started,
+      samples: this.samples,
+      firstAt: this.firstAt,
+      lastAt: this.lastAt,
+    };
+  }
+
+  frozenSample(): DetailSample | null {
+    return this.frozen ? this.cloneSample(this.frozen.sample) : null;
+  }
 
   feed(s: DetailSample): void {
     const prev = this.prev;
@@ -85,6 +124,7 @@ export class PlayDetailTracker {
       || laneTotal(s.p1Lanes) < laneTotal(prev.p1Lanes)
       || laneTotal(s.p2Lanes) < laneTotal(prev.p2Lanes);
     if (reset) {
+      this.freeze();
       this.acc = [newAcc(), newAcc()];
       this.started = true;
       this.samples = 1;
@@ -153,6 +193,10 @@ export class PlayDetailTracker {
     const samplesBefore = this.samples;
     const dt = samplesBefore > 1 ? (this.lastAt - this.firstAt) / (samplesBefore - 1) : 0;
     this.feed(final);
+    return this.buildDetail(final, timestamp, dt);
+  }
+
+  private buildDetail(final: DetailSample, timestamp: string, dt: number): PlayDetail {
     if (this.started) for (const a of this.acc) { const c = a.carry; if (c.gr + c.gd + c.f + c.s !== 0) this.drop(a); }
     const complete = this.started;
     const side = (i: 0 | 1): SideDetail => {
@@ -178,5 +222,19 @@ export class PlayDetailTracker {
       };
     };
     return { v: 1, timestamp, complete, samples: this.samples, dt_ms: Math.round(dt * 10) / 10, p1: side(0), p2: side(1) };
+  }
+
+  finishFrozen(timestamp: string): PlayDetail | null {
+    const frozen = this.frozen;
+    if (!frozen) return null;
+    const tracker = new PlayDetailTracker();
+    tracker.prev = this.cloneSample(frozen.sample);
+    tracker.acc = [this.cloneAcc(frozen.acc[0]), this.cloneAcc(frozen.acc[1])];
+    tracker.started = frozen.started;
+    tracker.samples = frozen.samples;
+    tracker.firstAt = frozen.firstAt;
+    tracker.lastAt = frozen.lastAt;
+    const dt = tracker.samples > 1 ? (tracker.lastAt - tracker.firstAt) / (tracker.samples - 1) : 0;
+    return tracker.buildDetail(this.cloneSample(frozen.sample), timestamp, dt);
   }
 }
