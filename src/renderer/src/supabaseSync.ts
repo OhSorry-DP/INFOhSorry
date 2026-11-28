@@ -1418,7 +1418,7 @@ export const GAUGE_COLUMN = 'gauge_p2_w78';
 export interface BattleRandomScore { diff: number; lamp: number; ex_score: number }
 type BattleRandomDecode = { score: BattleRandomScore; reason: null } | { score: null; reason: 'auto_scratch' | 'speed' | 'format' | 'gauge' | null };
 function decodeBattleRandomPlayResult(row: PlayCsvRow): BattleRandomDecode {
-  if (isPlayErrorRow(row) || row.battle_flag !== '1') return { score: null, reason: null };
+  if (row.source === 'aborted' || isPlayErrorRow(row) || row.battle_flag !== '1') return { score: null, reason: null };
   const p1 = row.settings_p1_11.split(' ').map(Number);
   if (p1.length !== 11 || p1.some(value => !Number.isInteger(value)) || p1[0] !== 1 || p1[5] !== 1) return { score: null, reason: null };
   if (p1[2] !== 1) return { score: null, reason: 'auto_scratch' };
