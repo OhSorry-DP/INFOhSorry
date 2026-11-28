@@ -379,7 +379,8 @@ function displayLaneOrder(raw: string | undefined, side: 'P1' | 'P2', play: Play
   const parsed = settings && /^\s*\d+(?:\s+\d+)*\s*$/.test(settings) ? settings.trim().split(/\s+/).map(Number) : null;
   const option = play.battle_flag === '1' || play.difficulty?.startsWith('DP') ? parsed?.[side === 'P1' ? 0 : 5] : parsed?.[0];
   if (option === 3) return '—';
-  return order.map((value) => value + 1).join('');
+  // 게임 표기 = 저장값(메모리 배열 0기반)의 역순열 +1 이다(11-28 사용자 확인: 저장 1402563 → 3147256)
+  return [0, 1, 2, 3, 4, 5, 6].map((key) => order.indexOf(key) + 1).join('');
 }
 
 function laneCounterIndex(key: number | 'scratch'): number {

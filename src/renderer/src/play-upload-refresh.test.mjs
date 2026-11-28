@@ -772,7 +772,8 @@ test('Recent side activity resolves P1, P2, both, and zero sides', () => {
 test('Recent display lane order validates permutation and hides S-RAN or missing', () => {
   const { displayLaneOrder } = recentCalculations();
   const play = { difficulty: 'SPN', battle_flag: '0', judge_16: '1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0', settings_p1_11: '0 0 0 0 0 0 0 0 0 0 0' };
-  assert.equal(displayLaneOrder('2035641', 'P1', play), '3146752');
+  assert.equal(displayLaneOrder('2035641', 'P1', play), '2713645');
+  assert.equal(displayLaneOrder('1402563', 'P1', play), '3147256'); // 11-28 사용자 실기 확인값
   assert.equal(displayLaneOrder(undefined, 'P1', play), '—');
   assert.equal(displayLaneOrder('2035641', 'P1', { ...play, settings_p1_11: '3 0 0 0 0 0 0 0 0 0 0' }), '—');
   assert.equal(displayLaneOrder('0035641', 'P1', play), '—');
@@ -813,8 +814,8 @@ test('Recent lane pattern arranges active and inactive rows for SP, DP, battle, 
     const { rows } = inspect(detail, activeSp);
     const p1 = rows[0].props.children[0].props.children;
     const p2 = rows[1].props.children[0].props.children;
-    assert.deepEqual(Array.from(p1, tile => tile.props.children.props.children), ['4', '5', '6', '7', '2', '3', '1']);
-    assert.deepEqual(Array.from(p1, tile => exact(tile, '__uprofile_play_pattern_tile_white') ? 'white' : 'black'), ['black', 'white', 'black', 'white', 'black', 'white', 'white']);
+    assert.deepEqual(Array.from(p1, tile => tile.props.children.props.children), ['7', '5', '6', '1', '2', '3', '4']);
+    assert.deepEqual(Array.from(p1, tile => exact(tile, '__uprofile_play_pattern_tile_white') ? 'white' : 'black'), ['white', 'white', 'black', 'white', 'black', 'white', 'black']);
     assert.deepEqual(Array.from(p2, tile => tile.props.children.props.children), ['', '', '', '', '', '', '']);
     assert.ok(exact(rows[1], '__uprofile_play_pattern_inactive'));
     assert.equal(p2.length, 7);
@@ -836,7 +837,7 @@ test('Recent lane pattern arranges active and inactive rows for SP, DP, battle, 
   ]) {
     const { rows } = inspect({ complete: true, p1: {}, p2: {} }, play);
     assert.deepEqual(Array.from(rows, row => Array.from(row.props.children[0].props.children, tile => tile.props.children.props.children)), [
-      ['4', '5', '6', '7', '2', '3', '1'], ['1', '2', '3', '4', '5', '6', '7'],
+      ['7', '5', '6', '1', '2', '3', '4'], ['1', '2', '3', '4', '5', '6', '7'],
     ]);
   }
   const ascending = inspect({ complete: true, p1: {}, p2: {} }, { ...activeSp, lane_order_p1: '0123456' }).rows[0].props.children[0].props.children;
