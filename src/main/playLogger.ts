@@ -22,6 +22,7 @@ import {
   lookupSongInBuffer,
   parseOffsetsText,
   resolvePlay,
+  aggregateAbortedJudge,
   type PlayState,
 } from './playLog';
 
@@ -94,6 +95,14 @@ export function startPlayLogger(opts: PlayLoggerOptions): () => void {
   let layout: PlayLoggerLayout | null = null;
   let layoutSelectionDone = false;
   let blockedDiagnostic = '';
+  type Captured = { sample: DetailSample; p1Settings: number[]; p2Settings: number[]; gauge: [number, number]; playSpeed: number | null; laneOrderP1: string; laneOrderP2: string };
+  type Ending = { captured: Captured | null; playData: number[]; currentSong: number[]; readError: unknown | null };
+  let lastPositiveSample: DetailSample | null = null;
+  let lastExtras: Omit<Captured, 'sample'> | null = null;
+  let ending: Ending | null = null;
+  let detailFrozen = false;
+
+  const clearPlay = (): void => { lastPositiveSample = null; lastExtras = null; ending = null; detailFrozen = false; };
 
   const account = (game: InfinitasHandle): string | null => {
     try {
@@ -148,15 +157,29 @@ export function startPlayLogger(opts: PlayLoggerOptions): () => void {
     if (sampler || !handle || !addr) return;
     const tracker = new PlayDetailTracker();
     detailTracker = tracker;
+    let previousSample: DetailSample | null = null;
     const step = (): void => {
       if (stopped || !handle || !addr || detailTracker !== tracker) { sampler = null; return; }
-      try { tracker.feed(readDetailSample()); }
+      let sample: DetailSample;
+      try {
+        sample = readDetailSample();
+        if (previousSample) {
+          const total = (values: number[], start: number, end: number): number => values.slice(start, end).reduce((sum, n) => sum + n, 0);
+          if (total(sample.judge, 0, 5) < total(previousSample.judge, 0, 5)
+            || total(sample.judge, 5, 10) < total(previousSample.judge, 5, 10)
+            || total(sample.p1Lanes, 0, sample.p1Lanes.length) < total(previousSample.p1Lanes, 0, previousSample.p1Lanes.length)
+            || total(sample.p2Lanes, 0, sample.p2Lanes.length) < total(previousSample.p2Lanes, 0, previousSample.p2Lanes.length)) tracker.freeze();
+        }
+        tracker.feed(sample);
+        previousSample = sample;
+      }
       catch (e) {
         opts.log(`[playlog] detail sampling stopped: ${String(e)}`);
         detailTracker = null;
         sampler = null;
         return;
       }
+      if (sample.judge.slice(0, 10).reduce((sum, n) => sum + n, 0) > 0 && !detailFrozen) lastPositiveSample = sample;
       sampler = setTimeout(step, DETAIL_SAMPLE_MS);
     };
     sampler = setTimeout(step, 0);
@@ -165,6 +188,7 @@ export function startPlayLogger(opts: PlayLoggerOptions): () => void {
   const detach = (): void => {
     stopSampler();
     detailTracker = null;
+    clearPlay();
     try {
       if (handle) closeHandle(handle.handle);
     } catch {
@@ -283,11 +307,12 @@ export function startPlayLogger(opts: PlayLoggerOptions): () => void {
   };
 
   // 저장할 플레이가 없으면 null (PlayData 도 비고 배틀 보정도 불가능한 경우)
-  const buildSnapshotRow = (): { row: string; songId: number; source: string; timestamp: string } | null => {
+  const buildSnapshotRow = (): { row: string; songId: number; source: string; timestamp: string } | 'zero' | null => {
     const a = addr!;
     const h = handle!.handle;
     const activeLayout = layout?.log ?? L;
     const judge16 = ints(h, a.judge, 16);
+    if (judge16.slice(0, 10).reduce((sum, n) => sum + n, 0) === 0) return 'zero';
     const p1Settings = ints(h, a.playSettings, L.settingsWords);
     const readLaneOrder = (offset: number): string => {
       try {
@@ -358,25 +383,67 @@ export function startPlayLogger(opts: PlayLoggerOptions): () => void {
     }
   };
 
-  const saveOnce = (): void => {
-    const iidxId = account(handle!);
-    if (!iidxId) { diagnose(-1, null); return; }
-    let snap: ReturnType<typeof buildSnapshotRow>;
-    try { snap = buildSnapshotRow(); }
-    catch (e) {
-      opts.log(`[playlog] save failed: ${String(e)}`);
-      diagnose(-3, iidxId, String(e));
-      return;
-    }
-    if (!snap) {
+  const buildCapturedRow = (captured: Captured, input: Ending): { row: string; songId: number; source: string; timestamp: string } | null => {
+    const a = addr!; const h = handle!.handle; const activeLayout = layout?.log ?? L;
+    const judge16 = captured.sample.judge;
+    const p1Settings = captured.p1Settings;
+    const battle = p1Settings[activeLayout.battleFlagDelta / 4] === 1;
+    const speedChanged = captured.playSpeed !== null && captured.playSpeed !== 1;
+    const songBuf = readBytes(h, a.songList, L.songCount * activeLayout.songStride);
+    const play = resolvePlay({ playData: input.playData, currentSong: input.currentSong, judge16, battle, speedChanged,
+      chartNotes: speedChanged ? { sp: lookupSongInBuffer(songBuf, input.currentSong[0], input.currentSong[1], activeLayout)?.notes ?? 0, dp: lookupSongInBuffer(songBuf, input.currentSong[0], input.currentSong[1] + 5, activeLayout)?.notes ?? 0 } : undefined });
+    if (!play) return null;
+    const song = lookupSongInBuffer(songBuf, play.songId, play.diff, activeLayout) ?? { title: '', notes: 0 };
+    const score = aggregateAbortedJudge(judge16);
+    const timestamp = new Date().toISOString();
+    const row = buildPlayRow({ timestamp, songId: play.songId, title: song.title, diff: play.diff, notes: play.currentNotes ?? song.notes,
+      exScore: score.exScore, miss: score.miss, pgreat: score.pgreat, great: score.great, lamp: 1, judge16,
+      p1Settings, p2Settings: captured.p2Settings, gauge: captured.gauge, source: 'aborted', ...versions,
+      playSpeed: speedChanged && play.source === 'playdata' ? 1 : captured.playSpeed,
+      laneOrderP1: captured.laneOrderP1, laneOrderP2: captured.laneOrderP2 }, activeLayout.battleFlagDelta);
+    return { row, songId: play.songId, source: play.source, timestamp };
+  };
+
+  const saveOnce = (finished: Ending | null): void => {
+    try {
+      const state = currentState();
+      let snap: ReturnType<typeof buildSnapshotRow>;
+      if (state === 'playing') snap = 'zero';
+      else snap = buildSnapshotRow();
+      if (snap === 'zero') {
+        if (!finished?.captured) { opts.log('[playlog] skipped: restarted without judgments'); return; }
+        if (finished.readError) throw finished.readError;
+        const id = account(handle!);
+        if (!id) { diagnose(-1, null); return; }
+        const captured = buildCapturedRow(finished.captured, finished);
+        if (!captured) { opts.log('[playlog] skipped: no resolvable play data'); diagnose(-2, id); return; }
+        if (append(id, captured.row)) {
+          opts.log(`[playlog] saved play song_id=${captured.songId} source=aborted -> ${accountPlayCsvPath(id)}`);
+          try {
+            const detail = detailTracker?.finishFrozen(captured.timestamp);
+            detailTracker = null;
+            const path = accountPlayDetailPath(id);
+            if (detail && path) appendFileSync(path, JSON.stringify(detail) + '\n', 'utf8');
+          } catch (e) { opts.log(`[playlog] detail save failed: ${String(e)}`); }
+        }
+        return;
+      }
+      const iidxId = account(handle!);
+      if (!iidxId) { diagnose(-1, null); return; }
+      if (!snap) {
       opts.log('[playlog] skipped: 저장할 플레이 정보가 없음 (PlayData·CurrentSong 모두 비어 있음)');
-      diagnose(-2, iidxId);
-      return;
-    }
-    if (append(iidxId, snap.row)) {
-      opts.log(`[playlog] saved play song_id=${snap.songId} source=${snap.source} -> ${accountPlayCsvPath(iidxId)}`);
-      saveDetail(iidxId, snap.timestamp);
-    }
+        diagnose(-2, iidxId);
+        return;
+      }
+      if (append(iidxId, snap.row)) {
+        opts.log(`[playlog] saved play song_id=${snap.songId} source=${snap.source} -> ${accountPlayCsvPath(iidxId)}`);
+        saveDetail(iidxId, snap.timestamp);
+      }
+    } catch (e) {
+      const id = account(handle!);
+      opts.log(`[playlog] save failed: ${String(e)}`);
+      diagnose(-3, id, String(e));
+    } finally { clearPlay(); }
   };
 
   const tick = (): void => {
@@ -393,13 +460,44 @@ export function startPlayLogger(opts: PlayLoggerOptions): () => void {
         return schedule();
       }
       const now = currentState();
-      if (now === 'playing') startSampler();
-      else stopSampler();
+      if (now === 'playing') { if (prev !== 'playing') clearPlay(); startSampler(); }
+      if (now === 'playing' && !detailFrozen) {
+        try {
+          const a = addr!; const h = handle!.handle; const activeLayout = layout?.log ?? L;
+          if (lastPositiveSample && !detailTracker?.frozenSample()) {
+            const lane = (offset: number, previous: string): string => {
+              try { const order = ints(h, a.playSettings + BigInt(offset), 7); return order.every(v => Number.isInteger(v) && v >= 0 && v <= 6) && new Set(order).size === 7 ? order.join('') : previous; }
+              catch { return previous; }
+            };
+            if (!lastExtras) {
+              let p1Settings: number[] = []; let p2Settings: number[] = []; let gauge: [number, number] = [0, 0]; let playSpeed: number | null = null;
+              try { p1Settings = ints(h, a.playSettings, L.settingsWords); } catch {}
+              try { p2Settings = ints(h, a.playSettings + BigInt(activeLayout.p2SettingsDelta), L.settingsWords); } catch {}
+              try { const g = ints(h, a.judge + BigInt(activeLayout.gaugeWordP1 * 4), 2); gauge = [g[0], g[1]]; } catch {}
+              try { playSpeed = playSpeedFromSettingValue(readBytes(h, a.playSettings + BigInt(activeLayout.playSpeedFromSettings), 4).readInt32LE(0)); } catch {}
+              lastExtras = { p1Settings, p2Settings, gauge, playSpeed, laneOrderP1: lane(activeLayout.laneOrderP1FromSettings, ''), laneOrderP2: lane(activeLayout.laneOrderP2FromSettings, '') };
+            } else {
+              try { const g = ints(h, a.judge + BigInt(activeLayout.gaugeWordP1 * 4), 2); lastExtras.gauge = [g[0], g[1]]; } catch {}
+            }
+          }
+        } catch { /* Optional play extras do not affect tick state transitions. */ }
+      }
+      if (now !== 'playing') stopSampler();
       if (prev === 'playing' && now !== 'playing') {
+        detailTracker?.freeze(); detailFrozen = true;
+        const frozenSample = detailTracker?.frozenSample() ?? lastPositiveSample;
+        const captured: Captured | null = frozenSample
+          ? { sample: frozenSample, ...(lastExtras ?? { p1Settings: [], p2Settings: [], gauge: [0, 0] as [number, number], playSpeed: null, laneOrderP1: '', laneOrderP2: '' }) }
+          : null;
+        try {
+          const a = addr!; const h = handle!.handle;
+          ending = { captured, playData: ints(h, a.playData, L.playDataWords), currentSong: a.currentSong ? ints(h, a.currentSong, L.currentSongWords) : new Array<number>(L.currentSongWords).fill(0), readError: null };
+        } catch (e) { ending = { captured, playData: [], currentSong: [], readError: e }; }
         busy = true;
+        const ownedEnding = ending;
         setTimeout(() => {
           try {
-            if (handle) saveOnce();
+            if (handle) saveOnce(ownedEnding);
           } catch (e) {
             opts.log(`[playlog] save failed: ${String(e)}`);
           } finally {
