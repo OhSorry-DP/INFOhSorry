@@ -2,6 +2,13 @@
 
 INFINITAS DP 뷰어 앱의 버전별 변경 내역입니다. 사용 방법은 [README.md](README.md) 를 참고하세요.
 
+### 미릴리스 — 2026-11-29 compute fixture 해시 갱신 (테스트 전용, 앱 버전 변경 없음)
+#### onlyOSR·onlyOSRtoEreter fixture 해시 갱신
+
+- `fixture-manifest.json` 의 `onlyOSR`·`onlyOSRtoEreter` 해시를 갱신했다. 로컬 커밋 `59b9bbf`(DP ★ 3칸 버킷 전환)·`b2537de`(확정 산식)에 이어, fit 재현 계수 반영 후 최종 바이트(`onlyOSRtoEreter.js` sha256 `e4a0708a…`)로 맞췄다.
+- 다른 7항목(`normTitle.js`·`spSkillCpi.js`·dist 데이터 5개)은 10-17 이후 미갱신인 기존 범위 밖 문제이고, INF 커널 테스트 3건은 이 작업 전부터 실패했다.
+- gist 배포는 아직 안 됐고 사용자 확인을 기다리고 있다.
+
 ### 0.0.167 — 2026-11-29 플레이 기록 증분 업로드
 #### 판이 끝날 때 새 판만 올린다
 
