@@ -158,6 +158,67 @@ test('새 판과 반복 이벤트', async () => {
   const repeat = await api.uploadIncrementalPlays('acct', incrementalInput(extended), cursors, async () => { calls++; return { ok: true }; });
   assert.equal(repeat.sent, 0); assert.equal(calls, 1);
 });
+test('묶음 일부 승인', async () => {
+  const api = sync(); const all = Array.from({ length: 102 }, (_, i) => ({ ...row(i), timestamp: String(i), song_id: String(i), difficulty: 'DPA' }));
+  const cursors = new Map([['acct', playKey(all[0])]]); const attempted = [];
+  const first = await api.uploadIncrementalPlays('acct', incrementalInput(all), cursors, async batch => {
+    attempted.push(batch); return { ok: attempted.length === 1 };
+  });
+  assert.deepEqual(plain(first), { sent: 101, cursorAdvanced: true, stopped: 'failed' });
+  assert.equal(cursors.get('acct'), playKey(all[100]));
+  assert.deepEqual(attempted.map(batch => batch.length), [100, 1]);
+  let retry;
+  const second = await api.uploadIncrementalPlays('acct', incrementalInput(all), cursors, async batch => { retry = batch; return { ok: true }; });
+  assert.deepEqual(plain(second), { sent: 1, cursorAdvanced: true, stopped: 'complete' });
+  assert.deepEqual(plain(retry.map(x => x.timestamp)), ['101']);
+  assert.equal(cursors.get('acct'), playKey(all[101]));
+});
+test('실패와 건너뜀', async () => {
+  const api = sync(); const all = Array.from({ length: 102 }, (_, i) => ({ ...row(i), timestamp: String(i), song_id: String(i), difficulty: 'DPA' }));
+  for (const response of [{ ok: false, error: 'network' }, { ok: true, skipped: 'game_unrecognized' }, { ok: true, skipped: 'unauthenticated' }]) {
+    const cursors = new Map([['acct', playKey(all[0])]]); let calls = 0;
+    const result = await api.uploadIncrementalPlays('acct', incrementalInput(all), cursors, async () => { calls++; return response; });
+    assert.equal(calls, 1); assert.equal(cursors.get('acct'), playKey(all[0]));
+    assert.deepEqual(plain(result), { sent: 100, cursorAdvanced: false, stopped: response.ok ? 'skipped' : 'failed' });
+  }
+});
+test('계정별 승인 위치', async () => {
+  const api = sync(); const all = Array.from({ length: 4 }, (_, i) => ({ ...row(i), timestamp: String(i), song_id: String(i), difficulty: 'DPA' }));
+  const cursors = new Map([['A', playKey(all[0])], ['B', playKey(all[1])]]); let sentA; let sentB;
+  await api.uploadIncrementalPlays('A', incrementalInput(all), cursors, async batch => { sentA = batch; return { ok: true }; });
+  assert.equal(cursors.get('B'), playKey(all[1]));
+  await api.uploadIncrementalPlays('B', incrementalInput(all), cursors, async batch => { sentB = batch; return { ok: true }; });
+  assert.deepEqual(plain(sentA.map(x => x.timestamp)), ['1', '2', '3']);
+  assert.deepEqual(plain(sentB.map(x => x.timestamp)), ['2', '3']);
+  assert.equal(cursors.get('A'), playKey(all[3])); assert.equal(cursors.get('B'), playKey(all[3]));
+});
+test('합성 오류 원격 진단', async () => {
+  const api = sync(); const cursors = new Map([['acct', 'prior']]);
+  const inputs = [
+    { ok: false, appVersion: 'a', gameVersion: 'g' },
+    { ok: true, found: false, appVersion: 'a', gameVersion: 'g' },
+    { ok: true, csv: 'bad', appVersion: 'a', gameVersion: 'g' },
+    { ok: true, csv: `${keys.join(',')}\n`, appVersion: 'a', gameVersion: 'g' },
+  ];
+  for (const [input, code] of inputs.map((value, index) => [value, [-11, -8, -9, -10][index]])) {
+    let sent;
+    const result = await api.uploadIncrementalPlays('acct', input, cursors, async batch => { sent = batch; return { ok: true }; });
+    assert.equal(sent.length, 1); assert.equal(sent[0].song_id, String(code));
+    assert.deepEqual(plain(result), { sent: 1, cursorAdvanced: false, stopped: 'complete' });
+    assert.equal(cursors.get('acct'), 'prior');
+  }
+});
+test('실제 CSV 오류 행', async () => {
+  const api = sync(); const before = { ...row(1), timestamp: 'before', song_id: 'before', difficulty: 'DPA' };
+  const error = shared.buildPlayErrorRow(-4, { appVersion: 'a', gameVersion: 'g' }, '2026-10-17T00:00:00.000Z');
+  const after = { ...row(2), timestamp: 'after', song_id: 'after', difficulty: 'DPA' };
+  const records = [before, error]; const cursors = new Map([['acct', playKey(before)]]); let sent;
+  const actualCsv = `${keys.join(',')}\n${records.map(value => keys.map(key => value[key] ?? '').join(',')).join('\n')}\n`;
+  const result = await api.uploadIncrementalPlays('acct', { ok: true, csv: actualCsv }, cursors, async batch => { sent = batch; return { ok: true }; });
+  assert.deepEqual(plain(result), { sent: 1, cursorAdvanced: true, stopped: 'complete' });
+  assert.equal(sent[0].timestamp, error.timestamp); assert.equal(shared.isPlayErrorRow(sent[0]), true);
+  assert.equal(cursors.get('acct'), playKey(error));
+});
 test('누락 커서 재설정', async () => {
   const api = sync(); const all = Array.from({ length: 101 }, (_, i) => ({ ...row(i), timestamp: String(i), song_id: String(i), difficulty: 'DPA' }));
   const cursors = new Map([['acct', JSON.stringify(['missing', 'x', 'DPA'])]]);
