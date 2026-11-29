@@ -7,6 +7,11 @@ import ts from 'typescript';
 const read = relative => readFileSync(new URL(relative, import.meta.url), 'utf8');
 const source = read('./useProfile.ts');
 const appSource = read('./App.tsx');
+function injectIncrementalPlays(globals) {
+  globals.playsCursorByAccount = new Map();
+  globals.uploadIncrementalPlays = async (_iidxId, result, _cursor, upload) =>
+    upload(globals.buildUploadPlays(result));
+}
 function profile({ text = 'A123456789012', readOk = true, pids = [123, 123], publish = async () => ({ ok: true }), diag = () => {} } = {}) {
   const calls = [];
   const timers = [];
@@ -121,6 +126,7 @@ test('append 마지막 형식 오류는 DBR을 생략한다', async () => {
       uploadAutomaticPlays: async () => {}, uploadAutomaticDbr: async (...args) => calls.push(args),
       onDbrSaved() {}, addDiagLine() {}, console: { warn() {} },
     };
+    injectIncrementalPlays(globals);
     const code = ts.transpileModule(`export function setup() { const playsChainByAccount = new Map(); ${append} return handlePlaysAppend; }`, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     const exports = {};
     vm.runInNewContext(code, { exports, ...globals });
@@ -139,6 +145,7 @@ function appendFixture({ readPlayCsv, uploadAutomaticPlays, uploadAutomaticDbr }
     readIidxIdFresh: async () => ({ iidxId: 'C123456789012', processMissing: false }),
     uploadAutomaticPlays, uploadAutomaticDbr, onDbrSaved() {}, addDiagLine() {}, console: { warn() {} },
   };
+  injectIncrementalPlays(globals);
   const code = ts.transpileModule(`export function setup() { const playsChainByAccount = new Map(); ${append} return handlePlaysAppend; }`,
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
@@ -216,6 +223,7 @@ test('append 한 번으로 플레이 결과와 무관하게 동일 판 DBR 저�
     onDbrSaved: id => savedIds.push(id),
     addDiagLine: line => diagnostics.push(line), console: { warn() {} },
   };
+  injectIncrementalPlays(globals);
   const code = ts.transpileModule(`export function setup() { const playsChainByAccount = new Map(); const revisions = {}; const onDbrSaved = id => { revisions[id] = (revisions[id] ?? 0) + 1; }; ${append} return { handlePlaysAppend, revisions }; }`,
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
