@@ -41,7 +41,7 @@ import { ProfileCard } from './ProfileCard';
 import AccountSelector from './AccountSelector';
 import { readIidxIdFresh, useProfile, type ProfileInfo } from './useProfile';
 import type { RadarValues } from './NotesRadar';
-import { parseRecentPlays, parsePlayHistoryDetailed, evaluateAutomaticArrange, uploadAutomaticArrange, playsForGame, buildUploadPlays, uploadAutomaticDbr, uploadAutomaticPlays, uploadProfile, fetchUserPublic, getSongsCache, getTextageByTitle, type UserPublicInfo } from './supabaseSync';
+import { parseRecentPlays, parsePlayHistoryDetailed, evaluateAutomaticArrange, uploadAutomaticArrange, playsForGame, buildUploadPlays, uploadIncrementalPlays, uploadAutomaticDbr, uploadAutomaticPlays, uploadProfile, fetchUserPublic, getSongsCache, getTextageByTitle, type UserPublicInfo } from './supabaseSync';
 import { planScoreSync } from './scoreSync';
 import { buildRemoteUser } from './remoteUser';
 import { IS_BROWSER_REMOTE } from './api';
@@ -1668,6 +1668,7 @@ export default function App() {
     const arrangeKeysByAccount = new Map<string, Set<string>>();
     const arrangeChainByAccount = new Map<string, Promise<void>>();
     const playsChainByAccount = new Map<string, Promise<void>>();
+    const playsCursorByAccount = new Map<string, string>();
     const handlePlaysAppend = ({ iidxId }: { iidxId: string }): void => {
       const readPlayCsv = window.infohsorry.upload.readPlayCsv;
       if (!readPlayCsv) return;
@@ -1676,9 +1677,9 @@ export default function App() {
       const next = previous.catch(() => {}).then(async () => {
         let result;
         try { result = await readPlayCsv(iidxId); } catch { result = { ok: false as const }; }
-        const plays = buildUploadPlays(result.ok
+        const normalizedResult = result.ok
           ? { ...result, appVersion: result.appVersion ?? APP_VERSION, gameVersion: result.gameVersion ?? '' }
-          : { ok: false, appVersion: APP_VERSION, gameVersion: '' });
+          : { ok: false as const, appVersion: APP_VERSION, gameVersion: '' };
         const gameRecognized = async (): Promise<boolean> => {
           if ((await window.infohsorry.session.getState()).pid == null) return false;
           const fresh = await readIidxIdFresh();
@@ -1686,7 +1687,7 @@ export default function App() {
           return !fresh.processMissing && normalize(fresh.iidxId ?? '') === normalize(iidxId);
         };
         try {
-          await uploadAutomaticPlays(plays, iidxId, gameRecognized);
+          await uploadIncrementalPlays(iidxId, normalizedResult, playsCursorByAccount, plays => uploadAutomaticPlays(plays, iidxId, gameRecognized));
         } catch {
           addDiagLine('플레이 기록 업로드 실패');
         }

@@ -62,6 +62,56 @@ test('read rejection and missing API become read errors while pending save and p
   }
 });
 
+test('판 종료 이벤트 연결', async () => {
+  const handlerStart = app.indexOf('    const playsChainByAccount = new Map<string, Promise<void>>();');
+  const handlerEnd = app.indexOf('\n    const handlePlayAppend =', handlerStart);
+  const handlerSource = app.slice(handlerStart, handlerEnd);
+  assert.notEqual(handlerStart, -1);
+  assert.notEqual(handlerEnd, -1);
+  const handlerCode = ts.transpileModule(`(() => { ${handlerSource}; return handlePlaysAppend; })()`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  let firstStarted;
+  let releaseFirst;
+  const firstIsStarted = new Promise(resolve => { firstStarted = resolve; });
+  const firstGate = new Promise(resolve => { releaseFirst = resolve; });
+  const calls = [];
+  const csvResult = { ok: true, csv: 'csv-data', appVersion: 'csv-app', gameVersion: '' };
+  const upload = async plays => { calls.push({ plays, id: 'C123456789012' }); return { ok: true }; };
+  const handle = vm.runInNewContext(handlerCode, {
+    window: { infohsorry: {
+      upload: { readPlayCsv: async () => csvResult },
+      session: { getState: async () => ({ pid: 1 }) },
+    } },
+    sessionRef: { current: { generation: 5 } },
+    refreshRemotePlays() {},
+    APP_VERSION: 'current-app',
+    readIidxIdFresh: async () => ({ iidxId: 'C123456789012', processMissing: false }),
+    uploadIncrementalPlays: async (id, result, cursors, put) => {
+      calls.push({ id, result, cursors });
+      if (calls.filter(call => call.id).length === 1) { firstStarted(); await firstGate; }
+      return put([{ title: 'row' }]);
+    },
+    uploadAutomaticPlays: upload,
+    uploadAutomaticDbr: async () => {},
+    parsePlayHistoryDetailed: () => ({ errorCode: 1, lastCompleteError: 1, rows: [] }),
+    console: { warn() {} }, addDiagLine() {},
+  });
+  handle({ iidxId: 'C123456789012' });
+  await firstIsStarted;
+  handle({ iidxId: 'C123456789012' });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(calls.filter(call => call.id).length, 1);
+  releaseFirst();
+  for (let i = 0; i < 8 && calls.filter(call => call.id).length < 2; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.filter(call => call.id && call.cursors).length, 2);
+  const incremental = calls.filter(call => call.id && call.cursors);
+  assert.equal(incremental[0].id, 'C123456789012');
+  assert.equal(incremental[1].id, 'C123456789012');
+  assert.equal(incremental[0].cursors, incremental[1].cursors);
+  assert.ok(incremental.every(call => call.result.ok && call.result.csv === csvResult.csv && call.result.appVersion === csvResult.appVersion && call.result.gameVersion === ''));
+  assert.equal(calls.filter(call => Array.isArray(call.plays)).length, 2);
+});
+
 test('game gate false omits old plays and a game exit before upload stays omitted', async () => {
   const h = setup();
   // Harness session gate is adjusted by replacing the recognized-session responses.
