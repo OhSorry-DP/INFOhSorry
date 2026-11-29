@@ -124,6 +124,63 @@ test('A3 detail timestamp match, missing match, error exclusion, and existing ro
   const limited=api.buildUploadPlays({ok:true,csv:many});
   assert.equal(limited.length,100); assert.equal(limited[0].timestamp,'1'); assert.equal(limited.at(-1).timestamp,'100');
 });
+
+const incrementalInput = rows => ({ ok: true, csv: csv(rows.map(value => ({ ...value, title: 'plain' }))) });
+const playKey = value => JSON.stringify([value.timestamp, value.song_id, value.difficulty]);
+test('첫 전송 꼬리 100행', async () => {
+  const api = sync(); const all = Array.from({ length: 101 }, (_, i) => ({ ...row(i), timestamp: String(i), song_id: String(i), difficulty: 'DPA' }));
+  const cursors = new Map(); const sent = [];
+  const result = await api.uploadIncrementalPlays('acct', incrementalInput(all), cursors, async batch => { sent.push(...batch); return { ok: true }; });
+  assert.deepEqual(plain(result), { sent: 100, cursorAdvanced: true, stopped: 'complete' });
+  assert.deepEqual(sent.map(x => x.timestamp), all.slice(1).map(x => x.timestamp));
+  assert.equal(cursors.get('acct'), playKey(all.at(-1)));
+});
+test('복합 키 이후 원본 순서', async () => {
+  const api = sync(); const all = [
+    { ...row(1), timestamp: '10', song_id: 'a', difficulty: 'DPA' },
+    { ...row(2), timestamp: '10', song_id: 'b', difficulty: 'DPA' },
+    { ...row(3), timestamp: '10', song_id: 'b', difficulty: 'SPA' },
+    { ...row(4), timestamp: '9', song_id: 'c', difficulty: 'DPA' },
+  ];
+  const detail = { v: 1, timestamp: '10', complete: true, samples: 1, dt_ms: 1, p1: {}, p2: {} };
+  const cursors = new Map([['acct', playKey(all[1])]]); let sent;
+  await api.uploadIncrementalPlays('acct', { ...incrementalInput(all), details: [detail] }, cursors, async batch => { sent = batch; return { ok: true }; });
+  assert.deepEqual(plain(sent.map(x => x.song_id)), ['b', 'c']);
+  assert.equal(sent[0].difficulty, 'SPA'); assert.equal(sent[0].detail, detail);
+});
+test('새 판과 반복 이벤트', async () => {
+  const api = sync(); const cursors = new Map(); const first = Array.from({ length: 3 }, (_, i) => ({ ...row(i), timestamp: String(i), song_id: String(i), difficulty: 'DPA' }));
+  const send = async () => { const calls = []; const result = await api.uploadIncrementalPlays('acct', incrementalInput(first), cursors, async batch => { calls.push(batch); return { ok: true }; }); return { calls, result }; };
+  await send(); const extended = [...first, { ...row(3), timestamp: '3', song_id: '3', difficulty: 'DPA' }];
+  let calls = 0;
+  const next = await api.uploadIncrementalPlays('acct', incrementalInput(extended), cursors, async batch => { calls++; assert.equal(batch.length, 1); return { ok: true }; });
+  assert.equal(next.sent, 1); assert.equal(calls, 1);
+  const repeat = await api.uploadIncrementalPlays('acct', incrementalInput(extended), cursors, async () => { calls++; return { ok: true }; });
+  assert.equal(repeat.sent, 0); assert.equal(calls, 1);
+});
+test('누락 커서 재설정', async () => {
+  const api = sync(); const all = Array.from({ length: 101 }, (_, i) => ({ ...row(i), timestamp: String(i), song_id: String(i), difficulty: 'DPA' }));
+  const cursors = new Map([['acct', JSON.stringify(['missing', 'x', 'DPA'])]]);
+  const failed = await api.uploadIncrementalPlays('acct', incrementalInput(all), cursors, async () => ({ ok: false }));
+  assert.equal(failed.stopped, 'failed'); assert.equal(cursors.has('acct'), false);
+  await api.uploadIncrementalPlays('acct', incrementalInput(all), cursors, async () => ({ ok: true }));
+  assert.equal(cursors.get('acct'), playKey(all.at(-1)));
+});
+test('기존 HTTP 승인', async () => {
+  const api = sync({ AbortController, setTimeout, clearTimeout }); const plays = [row(1)]; const responses = [];
+  for (const status of [200, 204, 503]) {
+    let request;
+    const outcome = await api.uploadAutomaticPlays(plays, 'acct', async () => true, async () => 'token', async (url, options) => {
+      request = { url, options, body: JSON.parse(options.body) };
+      return { ok: status === 200 || status === 204, status, json: async () => ({}) };
+    });
+    responses.push(outcome.ok);
+    assert.ok(request);
+    assert.equal(request.options.method, 'PUT'); assert.equal(request.url, 'https://iidx.in/api/me/plays');
+    assert.deepEqual(plain(request.body), { plays: plain(plays) });
+  }
+  assert.deepEqual(responses, [true, true, false]);
+});
 test('오류 행은 DBR/완주/자동 배열에서 제외하고 정상 lamp -1은 오류가 아님', () => {
   const api = sync(); const error = shared.buildPlayErrorRow(-3,{appVersion:'',gameVersion:''},'2026-10-17T00:00:00.000Z');
   const normal = {...row(1), clear_lamp:'-1', notes:'1', judge_16:'1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0'};

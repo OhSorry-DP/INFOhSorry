@@ -1319,6 +1319,17 @@ export function parsePlayHistoryDetailed(csv: string): PlayHistoryParse {
   }
   return { rows: valid, lastCompleteError };
 }
+function attachPlayDetails(rows: PlayCsvRow[], details?: PlayCsvReadResult['details']): PlayCsvRow[] {
+  if (!details?.length) return rows;
+  const detailsByTimestamp = new Map<string, (typeof details)[number]>();
+  for (const detail of details) detailsByTimestamp.set(detail.timestamp, detail);
+  for (const row of rows) {
+    if (isPlayErrorRow(row)) continue;
+    const detail = detailsByTimestamp.get(row.timestamp);
+    if (detail) row.detail = detail;
+  }
+  return rows;
+}
 export function buildUploadPlays(result: PlayCsvReadResult): PlayCsvRow[] {
   const versions = { appVersion: result.appVersion ?? '', gameVersion: result.gameVersion ?? '' };
   const error = (code: number) => [buildPlayErrorRow(code, versions, new Date().toISOString())];
@@ -1327,17 +1338,42 @@ export function buildUploadPlays(result: PlayCsvReadResult): PlayCsvRow[] {
   const parsed = parsePlayHistoryDetailed(result.csv ?? '');
   if (parsed.errorCode === -9) return error(-9);
   if (parsed.rows.length === 0) return error(-10);
-  const rows = parsed.rows.slice(-100);
-  if (result.details?.length) {
-    const detailsByTimestamp = new Map<string, (typeof result.details)[number]>();
-    for (const detail of result.details) detailsByTimestamp.set(detail.timestamp, detail);
-    for (const row of rows) {
-      if (isPlayErrorRow(row)) continue;
-      const detail = detailsByTimestamp.get(row.timestamp);
-      if (detail) row.detail = detail;
-    }
+  return attachPlayDetails(parsed.rows.slice(-100), result.details);
+}
+function buildPlayUploadRows(result: PlayCsvReadResult): { rows: PlayCsvRow[]; syntheticError: boolean } {
+  if (!result.ok) return { rows: buildUploadPlays(result), syntheticError: true };
+  if (result.found === false) return { rows: buildUploadPlays(result), syntheticError: true };
+  const parsed = parsePlayHistoryDetailed(result.csv ?? '');
+  if (parsed.errorCode === -9 || parsed.rows.length === 0) return { rows: buildUploadPlays(result), syntheticError: true };
+  return { rows: attachPlayDetails(parsed.rows, result.details), syntheticError: false };
+}
+export type IncrementalPlaysResult = { sent: number; cursorAdvanced: boolean; stopped: 'complete' | 'failed' | 'skipped' };
+export async function uploadIncrementalPlays(iidxId: string, result: PlayCsvReadResult, cursors: Map<string, string>,
+  upload: (plays: PlayCsvRow[]) => Promise<{ ok: boolean; skipped?: string; error?: string }>): Promise<IncrementalPlaysResult> {
+  const built = buildPlayUploadRows(result);
+  if (built.syntheticError) {
+    const response = await upload(built.rows);
+    return { sent: built.rows.length, cursorAdvanced: false, stopped: response.ok ? (response.skipped ? 'skipped' : 'complete') : 'failed' };
   }
-  return rows;
+  const rows = built.rows;
+  let selected: PlayCsvRow[];
+  const cursor = cursors.get(iidxId);
+  if (cursor === undefined) selected = rows.slice(-100);
+  else {
+    const index = rows.findIndex(row => JSON.stringify([row.timestamp, row.song_id, row.difficulty]) === cursor);
+    if (index < 0) { cursors.delete(iidxId); selected = rows.slice(-100); }
+    else selected = rows.slice(index + 1);
+  }
+  let sent = 0; let cursorAdvanced = false;
+  for (let start = 0; start < selected.length; start += 100) {
+    const batch = selected.slice(start, start + 100); sent += batch.length;
+    const response = await upload(batch);
+    if (!response.ok) return { sent, cursorAdvanced, stopped: 'failed' };
+    if (response.skipped) return { sent, cursorAdvanced, stopped: 'skipped' };
+    const last = batch[batch.length - 1];
+    cursors.set(iidxId, JSON.stringify([last.timestamp, last.song_id, last.difficulty])); cursorAdvanced = true;
+  }
+  return { sent, cursorAdvanced, stopped: 'complete' };
 }
 export function parsePlayHistory(csv: string): PlayCsvRow[] { return parsePlayHistoryDetailed(csv).rows; }
 // 기존 최근 100행 동작을 유지한다.
