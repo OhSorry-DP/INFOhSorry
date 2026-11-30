@@ -5,6 +5,7 @@ IIDX INFINITAS DP Play Data Viewer — 일렉트론 데스크탑 앱입니다. I
 ## 주요 기능
 
 - **Reflux 자동 통합** — [OhSorry-DP/Reflux](https://github.com/OhSorry-DP/Reflux) fork의 최신 릴리스를 확인해 설치·갱신. 메모리 리딩 + tracker.tsv dump까지 백그라운드에서 처리 (원본: olji/Reflux)
+- **PLAY LOG** — 플레이별 점수와 판정, 랜덤 레인 패턴 및 레인별 상세를 확인하고 플레이 기록을 업로드합니다.
 - **SP / DP 곡 표** — 차트 단위 (한 row = 한 난이도)로 LAMP / LV / 곡명 / NOTES / RATE 시각화 / SCORE / MISS
 - **DP RECOMMEND 탭** — ereter넷 리코멘드 매칭 + ohSorry v3.3.6 모델로 별값 추정, EC / HC / EX-HARD 추천곡 (도전 + 정리), DP12렙 서열표 표시 및 저장
 - **ereter 데이터 자동 갱신** — 24h TTL 캐시. 만료되면 자동 fetch (수동 갱신 버튼도 있음). v0.0.14+ 부터 ereter.net / zasa 다운 시 ohSorry gist 에서 자동 fallback → 끊김 없이 동작.
@@ -86,6 +87,9 @@ PC1 (호스트, 게임 실행 PC)에서 앱 실행 → PC2 브라우저에서 `h
 - [architecture.md](docs/architecture.md) — Electron main/preload/renderer 3 프로세스 구조, 빌드, 부팅 시퀀스, 탭 구성, IPC 등록
 - [memory-reading.md](docs/memory-reading.md) — Reflux 자동 관리, tracker.tsv 파싱, koffi 메모리 스캔, offset 원격 갱신
 - [data-flow.md](docs/data-flow.md) — 외부 데이터(ereter/zasa/rating) gist 캐시, 추천 코어 통합, Supabase 업로드, LAN 원격제어(SSE)
+- [play-logger.md](docs/play-logger.md) — 플레이 기록·상세·업로드와 레인 배치
+- [INFOhSorry_설계.md](docs/INFOhSorry_설계.md) — 플레이 상세 데이터 설계
+- [ROADMAP.md](docs/ROADMAP.md) — 페이즈별 작업 상태
 - [ipc-reference.md](docs/ipc-reference.md) — main↔renderer IPC 채널 목록 + preload API 매핑 + HTTP bridge
 
 ## 라이선스 + 크레딧

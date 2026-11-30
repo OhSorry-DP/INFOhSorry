@@ -15,7 +15,7 @@
 
 | 문서 | 범위 |
 |------|------|
-| [architecture.md](architecture.md) | Electron main/preload/renderer 3 프로세스 구조, electron-vite 빌드, 앱 부팅 시퀀스, 5개 탭 구성, IPC 핸들러 등록 메커니즘, LAN 연결(ohsorry.local+QR) |
+| [architecture.md](architecture.md) | Electron main/preload/renderer 3 프로세스 구조, electron-vite 빌드, 앱 부팅 시퀀스, 탭 구성, IPC 핸들러 등록 메커니즘, LAN 연결(ohsorry.local+QR) |
 | [memory-reading.md](memory-reading.md) | Reflux 자동 다운로드/관리, `tracker.tsv` 파싱, koffi Win32 메모리 스캔(`memory.ts`), `profileOffsets`/`useProfile`, gist `offsets.json` 원격 갱신, INFINITAS 패치 시 offset 깨짐 대응 |
 | [play-logger.md](play-logger.md) | 플레이 기록기 — 결과 화면마다 메모리 값(곡명, 노트 수, 점수, DJ 레벨, 게이지, 판정)을 `play-log/plays.csv` 에 한 줄씩 저장, 상태 판정 규칙, 구조체 상수, CSV 열 정의, 검증 기록, 알려진 한계, 패치 후 점검 |
 | [data-flow.md](data-flow.md) | 외부 데이터 소스(ereter/zasa/rating/spTier) 캐시 + TTL, 추천 코어 통합, 계정별 TSV 스냅샷 + 자동 업로드(스냅샷마다 마지막 성공 시각 비교, 최소 3분 간격) + 종료 업로드, LAN 원격 셸/API/SSE, 계정·세션 소유권 가드 |
@@ -27,12 +27,12 @@
 
 ## 빠른 참조
 
-- **버전**: `0.0.134` (`package.json`)
+- **버전**: `0.0.167` (`package.json`)
 - **스택**: Electron 28 + React 18 + TypeScript 5.4, 빌드 `electron-vite 3`, 패키징 `electron-builder`(NSIS + portable)
 - **소스 트리**:
   - `src/main/` — Electron 메인 프로세스(Node 백엔드): IPC 핸들러, Reflux 관리, 메모리 스캔, 외부 데이터 fetch, LAN 서버
   - `src/preload/` — `contextBridge` 로 `window.infohsorry` 노출
-  - `src/renderer/src/` — React UI(5개 탭) + Supabase 동기화 + gist 코어 통합
+  - `src/renderer/src/` — React UI(PLAY LOG 포함) + Supabase 동기화 + gist 코어 통합
   - `src/shared/` — main/renderer 공유 타입(`types.ts`), 곡명 정규화(`match.ts`), 추천 보조(`recommend.ts`), 메모리 offset 상수(`profileOffsets.ts`)
 
 > 본문 코드 인용은 모두 `파일경로:라인` 형식입니다(예: `src/main/index.ts:38`). 라인 번호는 작성 시점(v0.0.103) 기준이며 이후 변경될 수 있으니 함수명/심볼로 교차 확인하세요.

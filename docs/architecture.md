@@ -1,6 +1,6 @@
 # 아키텍처 — 3 프로세스 구조 / 빌드 / 부팅 시퀀스 / 탭 구성
 
-> Electron main·preload·renderer 3 프로세스가 어떻게 나뉘고, electron-vite 로 어떻게 빌드되며, 앱이 부팅해서 5개 탭을 그릴 때까지 무슨 일이 일어나는지 다룹니다.
+> Electron main·preload·renderer 3 프로세스가 어떻게 나뉘고, electron-vite 로 어떻게 빌드되며, 앱이 부팅해서 탭을 그릴 때까지 무슨 일이 일어나는지 다룹니다.
 > 상위 조망: [`../../docs/INFOhSorry.md`](../../docs/INFOhSorry.md) · 인덱스: [README.md](README.md)
 
 ---
@@ -142,15 +142,16 @@
 
 ---
 
-## 5. 5개 탭 구성
+## 5. 탭 구성
 
-탭 타입은 `type Tab = 'sp' | 'dp' | 'dp12' | 'analysis' | 'recent' | 'playdata' | 'grid'`(`App.tsx:96`). 기본 탭은 `playdata`(`App.tsx:122`).
+탭 타입은 `type Tab = 'sp' | 'dp' | 'dp12' | 'analysis' | 'recent' | 'plays' | 'playdata' | 'grid'`(`App.tsx:95`). 기본 탭은 `playdata`.
 
-**사용자에게 보이는 탭은 5개**(헤더 버튼, `App.tsx:1508-1535`):
+**사용자에게 보이는 탭은 6개**(헤더 버튼, `App.tsx:2246` 부근):
 
 | 화면 라벨 | `tab` 값 | 컴포넌트 | 역할 |
 |-----------|----------|----------|------|
 | RECENT | `recent` | `Recent.tsx` | TSV 현재값 vs Supabase 마지막 업로드 diff + 과거 날짜 기록. DP/DBR 토글 |
+| PLAY LOG | `plays` | `Recent.tsx` | 플레이별 점수·판정·랜덤 레인 배치와 상세 |
 | PLAYDATA | `playdata` | `PlayData.tsx` | 시리즈 폴더 아코디언 + 검색 네비게이터 + 곡 단위 표. (SP/DP 토글 로직은 보존되나 UI 숨김) |
 | RECOMMEND | `dp12` | `RecommendByCore.tsx` + App 의 RecCard | EC/HC/EXH 클리어 추천 + 연습곡 + DP12 서열표(`DpTable`) |
 | GRID | `grid` | `DpTable.tsx` | DP12/DP11/SP12 서열표(별값/tier 격자) + 캡처 |

@@ -1,7 +1,7 @@
 # 페이즈 1 — 플레이 상세 데이터
 
 - 날짜: 2026-11-01
-- 통합 검증 결과: Claude 검증 결과 문서를 기준으로 기록. 브랜치 `feat/play-detail`; INF 기준 커밋은 `55df8ab` 위, 웹 기준 커밋은 `f71edc9` 위다. push·배포·릴리스는 사용자 확인 대기다.
+- 통합 검증 결과: Claude 검증 결과 문서를 기준으로 기록. 브랜치 `feat/play-detail`; INF 기준 커밋은 `55df8ab` 위, 웹 기준 커밋은 `f71edc9` 위다. 플레이 상세는 2026-11-02 `v0.0.157`로 릴리스됐다.
 - 설계 정본: [INFOhSorry 설계 요약](../../INFOhSorry_설계.md)
 - 기존 수집 상세: [play-logger.md 12장](../../play-logger.md#12-플레이-상세-등급별-fastslow--레인별-판정--plays_detailjsonl)
 
@@ -116,7 +116,7 @@ INF 전체 `node --test`(src 아래 모든 `*.test.mjs`): tests 329 / pass 320 /
 
 ### 인계와 한계
 
-- 이번 배포 순서는 웹(코치 제외·PUT 수용) → INF 릴리스다. 이번 배치 필드는 코치 응답·OpenAPI·Knowledge에 추가하지 않는다.
+- 배치 필드 변경은 2026-11-03 `v0.0.158` 이후 릴리스에 포함됐다. 배포 순서는 웹(코치 제외·PUT 수용) → INF 릴리스다. 이번 배치 필드는 코치 응답·OpenAPI·Knowledge에 추가하지 않는다.
 - C머신 Sonnet 실측은 정배·미러 교집합을 찾고 랜덤으로 확인했다. 원보고서는 INF `origin/feat/play-logger:tools/scan/REPORT.md`다.
 - SP 1P 판정·배열, 배틀, S-RAN 배열 동작, 방향(A)·건반 인덱스 가정, 실제 화면은 실기 대기다. 방향을 잘못 가정했다면 표시 함수만 고친다.
 - 위 수치는 Claude 제공 결과이며 이번 문서 마감에서 재실행한 결과가 아니다.

@@ -155,14 +155,14 @@ heap 값(매번 위치가 바뀌는 동적 버퍼)을 안정적으로 따라가�
 > **게임의 단위 이름 테이블**(`bm2dx+0x592970`, 七級…皆伝 19개, 8바이트 stride)의 두 칸이었습니다. 모듈 전체에서
 > `"十段"`(utf16le)은 그 테이블에 **딱 한 번** 나옵니다 — 즉 문자열 스캔으로는 애초에 플레이어 단위를 찾을 수 없고,
 > 누구에게나 같은 문자열이 나오거나 엉뚱한 값이 나왔습니다. 이것이 "단위 리딩이 자주 실패" 의 정체였습니다.
-> 사용자가 MemoryScanner 로 저장한 슬롯이 있으면 `useProfile` 이 여전히 그 문자열을 우선합니다(legacy 호환).
+> 사용자 저장 문자열 슬롯은 `normal` 정책에서만 legacy 호환으로 읽습니다. `constants-only`에서는 저장 슬롯을 사용하지 않으며 `blocked`에서는 프로필 판독을 막습니다.
 
 ### useProfile (`src/renderer/src/useProfile.ts`)
 
 `refluxState` 가 ready/hooked 일 때 5초 주기 polling(`POLL_INTERVAL_MS=5000`)으로 읽습니다 —
 문자열 2개(`djName`/`iidxId`, `memory.readString`) + 정수 블록 2개(`radar` 12개 / `dan` 2개, `memory.readInts`).
 
-offset 우선순위(`effective`):
+offset 우선순위(`effective`, `normal` 정책):
 1. **사용자 저장값**(`localStorage`, MemoryScanner 로 저장) — anchor 또는 direct 모드(`SavedSlot`). 문자열 필드 전용.
 2. **gist offsets.json 의 profile**(IPC `offsets:getProfile`, `pickDef` / 숫자는 `pickNumericDef`).
 3. **코드 상수** `PROFILE_OFFSETS` / `PROFILE_NUMERIC_OFFSETS`.
@@ -199,11 +199,11 @@ INFINITAS 패치로 메모리 offset 이 이동하면, **gist `offsets.json` 한
 - `schema: 2`; 최상위 `version`/`reflux`/`profile` 은 `builds[0]` 미러로 구버전 호환을 유지한다. `playLogger` 는 `builds[]` 안에만 둔다.
 - `version`: `'P2D:J:B:A:YYYYMMDDxx'` — 끝 10자리가 클수록 최신.
 - `reflux?`: `{ songList, unlockdata, ... }` = 절대주소 문자열.
-- `profile?`: `{ djName, iidxId, spRank, dpRank }` 각각 `{ offset, encoding, maxBytes }`.
+- `profile?`: 문자열 항목 `djName`·`iidxId`·`spRank`·`dpRank`는 `{ offset, encoding, maxBytes? }`, 숫자 항목 `radar`·`dan`은 `{ offset, count, scale? }`다. 항목의 명시적 `null`은 해당 필드를 읽지 않는다는 뜻이다.
 
 `getRemoteOffsets(force)`(`src/main/offsetsRemote.ts:26-43`) — fetch + 메모리 캐시(`_cache`). 실패 시 이전 캐시(or null). `getRemoteProfileOffsets()`(`46-49`) 가 IPC `offsets:getProfile` 로 노출되어 useProfile 의 기본값이 됨.
 
-새 앱은 위 URL 하나만 fetch 한다. 플레이 기록기 layout은 `builds[]` 에서 실제 게임 버전과 끝 10자리 datecode가 정확히 일치하는 항목만 사용한다. `playLogger` 생략은 코드 상수, `null`/오류는 전체 기록 보류, 미지 키는 진단 대상이다. 기존 `resolveBuild`의 Reflux/profile latest/blind 정책과 `pickDef`의 생략/null 구분은 별도 유지한다.
+새 앱은 위 URL 하나만 fetch 한다. 플레이 기록기 layout은 `builds[]`의 버전에서 끝 10자리 datecode가 실행 게임과 일치하는 항목만 사용한다. 일치 항목이 없거나 버전·원격 데이터를 읽지 못하면 코드 상수를 사용한다. `playLogger` 또는 하위 키 생략도 상수이며 명시적 `null`·잘못된 값은 전체 기록 보류, 미지 키는 진단 대상이다. 기존 `resolveBuild`의 Reflux/profile latest/blind 정책과 `pickDef`의 생략/null 구분은 별도 유지한다.
 
 ### Reflux offsets.txt 자동 갱신 (`ensureOffsetsFile`, `src/main/reflux.ts:433-478`)
 
