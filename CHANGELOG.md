@@ -2,6 +2,12 @@
 
 INFINITAS DP 뷰어 앱의 버전별 변경 내역입니다. 사용 방법은 [README.md](README.md) 를 참고하세요.
 
+### 0.0.168 — 2026-12-27 OhSorry 데스크톱으로 전환
+#### 업데이트 버튼이 OhSorry 데스크톱을 설치한다
+
+- INF오소리 앱 코드는 0.0.167 과 같다. 릴리스에는 OhSorry 데스크톱 전환용 `OhSorry-Desktop-portable.exe` 하나만 올린다. 소스는 OhSorryDesktop 레포의 `inf-bridge/` 다.
+- 전환용 exe 는 INF오소리가 꺼지기를 기다렸다가 최신 OhSorry 데스크톱을 설치한다. INF오소리와 기존 기록은 지우지 않는다.
+
 ### 미릴리스 — 2026-11-29 compute fixture 해시 갱신 (테스트 전용, 앱 버전 변경 없음)
 #### onlyOSR·onlyOSRtoEreter fixture 해시 갱신
 

@@ -15,12 +15,9 @@ IIDX INFINITAS DP Play Data Viewer — 일렉트론 데스크탑 앱입니다. I
 
 ## 설치
 
-[Releases](../../releases) 에서 둘 중 하나:
+**INF오소리는 OhSorry 데스크톱으로 바뀌었습니다.** 새로 설치하는 분은 [OhSorry-Desktop-portable.exe](../../releases/latest/download/OhSorry-Desktop-portable.exe) 를 받아 실행하세요. 쓰던 분은 앱의 업데이트 버튼을 누르면 됩니다. INF오소리 기록은 새 앱이 자동으로 가져옵니다.
 
-| 파일 | 설명 |
-|---|---|
-| `ohSorryScoreINF.Setup.0.0.167.exe` | NSIS 설치 마법사 — 시작 메뉴 / 바로가기 자동 생성 |
-| `ohSorryScoreINF-0.0.167-portable.exe` | 포터블 — 설치 X, 더블 클릭만으로 실행 |
+아래 내용은 마지막 INF오소리 버전인 [0.0.167](../../releases/tag/v0.0.167) 기준입니다.
 
 > **방화벽** — 첫 실행 시 Windows 방화벽이 묻습니다. LAN 원격 제어 사용하려면 사적 네트워크 허용.
 
